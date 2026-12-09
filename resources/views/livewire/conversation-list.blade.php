@@ -1,0 +1,104 @@
+@php
+    use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
+    use RomanNebesnuy\FilamentTelegramSupportChat\Enums\SupportChatRenderHook;
+    use RomanNebesnuy\FilamentTelegramSupportChat\Support\RelativeTime;
+    use Filament\Support\Facades\FilamentView;
+@endphp
+
+<div class="ftsc-component">
+<div
+    class="ftsc-list"
+    x-data="{ timer: null }"
+    x-init="timer = setInterval(() => { if (! document.hidden) $wire.poll() }, {{ $pollSeconds * 1000 }})"
+    x-on:remove="clearInterval(timer)"
+>
+    <span
+        hidden
+        wire:key="ftsc-title-{{ $totalUnread }}"
+        x-init="document.title = ({{ $totalUnread }} > 0 ? '({{ $totalUnread }}) ' : '') + document.title.replace(/^\(\d+\)\s/, '')"
+    ></span>
+
+    <div class="ftsc-list-toolbar">
+        <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass" class="ftsc-search">
+            <x-filament::input
+                type="search"
+                wire:model.live.debounce.350ms="search"
+                :placeholder="__('filament-telegram-support-chat::support-chat.list.search')"
+                autocomplete="off"
+            />
+        </x-filament::input.wrapper>
+
+        <label class="ftsc-filter">
+            <x-filament::input.checkbox wire:model.live="unreadOnly" />
+            <span>{{ __('filament-telegram-support-chat::support-chat.list.unread_only') }}</span>
+        </label>
+    </div>
+
+    <div class="ftsc-list-scroll">
+        @if ($sections['active']['conversations']->isEmpty() && $sections['previous']['conversations']->isEmpty())
+            <div class="ftsc-empty ftsc-empty-compact">
+                <p class="ftsc-empty-text">
+                    {{ filled($search) || $unreadOnly
+                        ? __('filament-telegram-support-chat::support-chat.empty.nothing_found')
+                        : __('filament-telegram-support-chat::support-chat.empty.no_conversations') }}
+                </p>
+            </div>
+        @endif
+
+        @foreach ($sections as $sectionKey => $section)
+            @continue($section['conversations']->isEmpty())
+
+            <h2 class="ftsc-section-title">{{ __('filament-telegram-support-chat::support-chat.list.'.$sectionKey) }}</h2>
+
+            <ul class="ftsc-rows" role="list">
+                @foreach ($section['conversations'] as $conversation)
+                    @php
+                        $participant = $participants[$conversation->participantKey()->toString()] ?? null;
+                        $unread = (int) $conversation->unread_count;
+                    @endphp
+
+                    <li wire:key="ftsc-row-{{ $conversation->id }}-{{ $conversation->updated_at?->getTimestamp() }}-{{ $unread }}">
+                        <button
+                            type="button"
+                            wire:click="select({{ $conversation->id }})"
+                            @class(['ftsc-row', 'is-selected' => $selectedId === $conversation->id, 'is-unread' => $unread > 0])
+                        >
+                            <x-filament-telegram-support-chat::avatar :participant="$participant" />
+
+                            <span class="ftsc-row-main">
+                                <span class="ftsc-row-line">
+                                    <span class="ftsc-row-name" dir="auto">{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}</span>
+                                    {{ FilamentView::renderHook(SupportChatRenderHook::ListRowAfterName, scopes: ['conversation' => $conversation]) }}
+                                    @if ($conversation->last_message_at)
+                                        <time class="ftsc-row-time" datetime="{{ $conversation->last_message_at->toIso8601String() }}" title="{{ $conversation->last_message_at->setTimezone(config('app.timezone'))->format('d.m.Y H:i') }}">
+                                            {{ RelativeTime::short($conversation->last_message_at) }}
+                                        </time>
+                                    @endif
+                                </span>
+                                <span class="ftsc-row-line">
+                                    <span class="ftsc-row-preview" dir="auto">
+                                        @if ($conversation->last_message_direction === Direction::Outbound)
+                                            <span class="ftsc-you">{{ __('filament-telegram-support-chat::support-chat.list.you') }}</span>
+                                        @endif
+                                        {{ $conversation->last_message_preview ?? __('filament-telegram-support-chat::support-chat.list.no_messages') }}
+                                    </span>
+                                    @if ($unread > 0)
+                                        <span class="ftsc-unread-pill" aria-label="{{ trans_choice('filament-telegram-support-chat::support-chat.list.unread_count', $unread, ['count' => $unread]) }}">{{ $unread > 99 ? '99+' : $unread }}</span>
+                                    @endif
+                                </span>
+                                <span class="ftsc-bot-badge">{{ $botLabels[$conversation->bot_key] ?? $conversation->bot_key }}</span>
+                            </span>
+                        </button>
+                    </li>
+                @endforeach
+            </ul>
+
+            @if ($section['hasMore'])
+                <button type="button" class="ftsc-load-more" wire:click="loadMore('{{ $sectionKey }}')">
+                    {{ __('filament-telegram-support-chat::support-chat.list.load_more') }}
+                </button>
+            @endif
+        @endforeach
+    </div>
+</div>
+</div>

@@ -1,0 +1,207 @@
+@php
+    use Filament\Support\Facades\FilamentView;
+    use RomanNebesnuy\FilamentTelegramSupportChat\Enums\SupportChatRenderHook;
+@endphp
+
+<div class="ftsc-component">
+<div
+    class="ftsc-thread"
+    x-data="{
+        timer: null,
+        nearBottom: true,
+        newCount: 0,
+        sound: @js($sound),
+        scroller() { return this.$refs.scroller },
+        isNearBottom() {
+            const el = this.scroller()
+            return el.scrollHeight - el.scrollTop - el.clientHeight < 120
+        },
+        toBottom(smooth = false) {
+            const el = this.scroller()
+            el.scrollTo({ top: el.scrollHeight, behavior: smooth && ! window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' })
+            this.newCount = 0
+            this.nearBottom = true
+        },
+        afterRender(callback) {
+            requestAnimationFrame(() => requestAnimationFrame(callback))
+        },
+        markReadIfVisible() {
+            if (! document.hidden) $wire.markRead()
+        },
+        chime() {
+            if (! this.sound || ! document.hidden) return
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)()
+                const osc = ctx.createOscillator()
+                const gain = ctx.createGain()
+                osc.frequency.value = 880
+                gain.gain.setValueAtTime(0.08, ctx.currentTime)
+                gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25)
+                osc.connect(gain).connect(ctx.destination)
+                osc.start()
+                osc.stop(ctx.currentTime + 0.25)
+            } catch (e) {}
+        },
+        async loadOlder() {
+            const el = this.scroller()
+            const fromBottom = el.scrollHeight - el.scrollTop
+            await $wire.loadOlder()
+            this.afterRender(() => { el.scrollTop = el.scrollHeight - fromBottom })
+        },
+        init() {
+            this.afterRender(() => {
+                const divider = this.$el.querySelector('[data-ftsc-unread]')
+                divider ? divider.scrollIntoView({ block: 'center' }) : this.toBottom()
+                this.markReadIfVisible()
+                this.$el.querySelector('textarea')?.focus({ preventScroll: true })
+            })
+            this.timer = setInterval(() => { if (! document.hidden) $wire.poll() }, {{ $pollSeconds * 1000 }})
+            this.onVisibility = () => { if (! document.hidden) { $wire.poll(); this.markReadIfVisible() } }
+            document.addEventListener('visibilitychange', this.onVisibility)
+        },
+        destroy() {
+            clearInterval(this.timer)
+            document.removeEventListener('visibilitychange', this.onVisibility)
+        },
+    }"
+    x-on:ftsc-new-inbound.window="
+        const wasNearBottom = isNearBottom()
+        chime()
+        afterRender(() => {
+            if (wasNearBottom) { toBottom(true); markReadIfVisible() } else { newCount += $event.detail.count ?? 1 }
+        })
+    "
+    x-on:ftsc-sent.window="afterRender(() => toBottom(true))"
+>
+    <header class="ftsc-thread-header">
+        <button type="button" class="ftsc-back" wire:click="$parent.closeConversation()" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.back') }}">
+            <x-filament::icon icon="heroicon-m-arrow-left" class="ftsc-icon" />
+        </button>
+
+        <x-filament-telegram-support-chat::avatar :participant="$participant" />
+
+        <div class="ftsc-thread-who">
+            @if ($participant?->url)
+                <a href="{{ $participant->url }}" class="ftsc-thread-name" dir="auto">{{ $participant->name }}</a>
+            @else
+                <span class="ftsc-thread-name" dir="auto">{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}</span>
+            @endif
+            @if ($participant?->subtitle)
+                <span class="ftsc-thread-subtitle" dir="auto">{{ $participant->subtitle }}</span>
+            @endif
+        </div>
+
+        <div class="ftsc-thread-actions">
+            @if (count($chats) > 1)
+                <label class="ftsc-sr-only" for="ftsc-bot-{{ $conversation->id }}">{{ __('filament-telegram-support-chat::support-chat.thread.bot') }}</label>
+                <x-filament::input.wrapper class="ftsc-bot-switch">
+                    <x-filament::input.select id="ftsc-bot-{{ $conversation->id }}" x-on:change="$wire.switchBot($event.target.value)">
+                        @foreach ($chats as $chat)
+                            <option value="{{ $chat->botKey }}" @selected($chat->botKey === $conversation->bot_key)>{{ $chat->botLabel }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            @else
+                <span class="ftsc-bot-badge">{{ $botLabel }}</span>
+            @endif
+
+            @if ($isBlocked)
+                <x-filament::badge color="danger" icon="heroicon-m-no-symbol">{{ __('filament-telegram-support-chat::support-chat.thread.blocked') }}</x-filament::badge>
+            @endif
+
+            {{ FilamentView::renderHook(SupportChatRenderHook::ThreadHeaderActions, scopes: ['conversation' => $conversation]) }}
+        </div>
+    </header>
+
+    <div class="ftsc-messages" x-ref="scroller" x-on:scroll.throttle.150ms="nearBottom = isNearBottom(); if (nearBottom) newCount = 0">
+        @if ($hasOlder)
+            <div class="ftsc-load-older">
+                <button type="button" x-on:click="loadOlder()" wire:loading.attr="disabled" wire:target="loadOlder">
+                    {{ __('filament-telegram-support-chat::support-chat.thread.load_older') }}
+                </button>
+            </div>
+        @endif
+
+        @forelse ($items as $item)
+            @if ($item['type'] === 'day')
+                <div class="ftsc-day" wire:key="{{ $item['key'] }}"><span>{{ $item['label'] }}</span></div>
+            @elseif ($item['type'] === 'unread')
+                <div class="ftsc-unread-divider" data-ftsc-unread wire:key="{{ $item['key'] }}"><span>{{ __('filament-telegram-support-chat::support-chat.thread.new_messages') }}</span></div>
+            @else
+                <x-filament-telegram-support-chat::message
+                    :message="$item['message']"
+                    :first-in-group="$item['firstInGroup']"
+                    :last-in-group="$item['lastInGroup']"
+                    wire:key="{{ $item['key'] }}-{{ $item['message']->status->value }}"
+                />
+            @endif
+        @empty
+            <div class="ftsc-empty ftsc-empty-compact">
+                <p class="ftsc-empty-text">{{ __('filament-telegram-support-chat::support-chat.thread.no_messages') }}</p>
+            </div>
+        @endforelse
+    </div>
+
+    <button
+        type="button"
+        class="ftsc-jump"
+        x-show="newCount > 0 || ! nearBottom"
+        x-cloak
+        x-on:click="toBottom(true); markReadIfVisible()"
+    >
+        <x-filament::icon icon="heroicon-m-arrow-down" class="ftsc-icon" />
+        <span x-show="newCount > 0" x-text="newCount"></span>
+        <span class="ftsc-sr-only">{{ __('filament-telegram-support-chat::support-chat.thread.jump_to_latest') }}</span>
+    </button>
+
+    {{ FilamentView::renderHook(SupportChatRenderHook::ComposerBefore, scopes: ['conversation' => $conversation]) }}
+
+    <form class="ftsc-composer" wire:submit="send" x-data="{ length: 0 }" x-on:ftsc-sent.window="length = 0; $refs.composer && ($refs.composer.style.height = 'auto')">
+        @if ($isBlocked)
+            <p class="ftsc-composer-blocked">{{ __('filament-telegram-support-chat::support-chat.thread.blocked_notice') }}</p>
+        @else
+            <div class="ftsc-composer-row">
+                <textarea
+                    x-ref="composer"
+                    wire:model="body"
+                    rows="1"
+                    maxlength="{{ $maxLength }}"
+                    dir="auto"
+                    data-gramm="false"
+                    data-gramm_editor="false"
+                    data-enable-grammarly="false"
+                    placeholder="{{ __('filament-telegram-support-chat::support-chat.thread.placeholder') }}"
+                    aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.placeholder') }}"
+                    x-init="$el.style.height = 'auto'"
+                    x-on:input="length = $el.value.length; $el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px'"
+                    x-on:keydown.enter="
+                        if ($event.shiftKey || $event.isComposing || $event.keyCode === 229) return
+                        $event.preventDefault()
+                        if ($el.value.trim() === '') return
+                        $wire.send().then(() => { length = 0; $el.style.height = 'auto'; $el.focus() })
+                    "
+                ></textarea>
+
+                <x-filament::icon-button
+                    type="submit"
+                    icon="heroicon-m-paper-airplane"
+                    size="lg"
+                    :label="__('filament-telegram-support-chat::support-chat.thread.send')"
+                    x-on:mousedown.prevent
+                    x-bind:disabled="length === 0"
+                    wire:loading.attr="disabled"
+                    wire:target="send"
+                />
+            </div>
+            <div class="ftsc-composer-meta">
+                @error('body')
+                    <span class="ftsc-error" role="alert">{{ $message }}</span>
+                @enderror
+                <span class="ftsc-counter" x-bind:class="{ 'is-near-limit': length > {{ $maxLength - 200 }} }" x-show="length > 0" x-text="length + ' / {{ $maxLength }}'"></span>
+            </div>
+        @endif
+    </form>
+
+    {{ FilamentView::renderHook(SupportChatRenderHook::ComposerAfter, scopes: ['conversation' => $conversation]) }}
+</div>
+</div>

@@ -1,9 +1,29 @@
+laravel: '@testbench'
+
 providers:
+  - Workbench\App\Providers\WorkbenchServiceProvider
   - Workbench\App\Providers\Filament\AdminPanelProvider
 
+migrations:
+  - workbench/database/migrations
+
+env:
+  - APP_KEY="base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10="
+  - DB_CONNECTION=sqlite
+  - SESSION_DRIVER=file
+  - CACHE_STORE=file
+  - QUEUE_CONNECTION=sync
+  - APP_TIMEZONE=Europe/Kyiv
+
 workbench:
-  start: '/admin'
+  start: '/demo-login'
   install: true
   discovers:
     web: true
     views: true
+  build:
+    - create-sqlite-db
+    - migrate:fresh:
+        --seed: true
+        --seeder: Workbench\Database\Seeders\DatabaseSeeder
+  assets: []

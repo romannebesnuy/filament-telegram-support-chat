@@ -4,7 +4,7 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 
 > **Status:** early development (`0.x`). The API may change until `1.0`.
 
-## Planned features
+## Features
 
 - An inbox split into **Active** and **Previous** conversations, with search, unread badges and relative times.
 - A thread with day separators, grouped messages, delivery status (pending, sent, failed or blocked) and retry for failed replies.
@@ -79,6 +79,19 @@ if (SupportChat::isConversationActive($user, 'default', hours: 24)) {
 - `ReplyFailed`
 - `ConversationRead`: carries the read-up-to message id and time.
 
+### Render hooks
+
+Use `Enums\SupportChatRenderHook` with `FilamentView::registerRenderHook()` to add your own markup in these places:
+
+- `ThreadHeaderActions`
+- `ComposerBefore`
+- `ComposerAfter`
+- `ListRowAfterName`
+
+### Assets
+
+The stylesheet uses plain CSS built on your panel's colour variables, so you don't need a custom theme. Run `php artisan filament:assets` after installing or updating the package.
+
 ## Development
 
 Composer and PHP run inside Docker, so the host PHP version doesn't matter:
@@ -87,6 +100,7 @@ Composer and PHP run inside Docker, so the host PHP version doesn't matter:
 make install   # composer install
 make test      # pest
 make check     # pint + phpstan + pest
+make serve     # demo panel with seeded chats: http://localhost:8123/demo-login
 ```
 
 Set `IMAGE=<image>` to use any Docker image that has PHP 8.5 and Composer.

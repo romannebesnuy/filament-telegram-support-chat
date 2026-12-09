@@ -66,13 +66,6 @@ abstract class TestCase extends Orchestra
         $app['config']->set('support-chat.user_model', User::class);
     }
 
-    protected function defineDatabaseMigrations(): void
-    {
-        $this->loadLaravelMigrations();
-
-        $this->loadMigrationsFrom(__DIR__.'/database/migrations');
-    }
-
     protected function makeUser(string $email = 'staff@example.com'): User
     {
         return User::query()->forceCreate([

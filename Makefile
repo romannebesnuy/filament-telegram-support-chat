@@ -21,3 +21,9 @@ types:
 check: lint types test
 
 .PHONY: composer install test lint types check
+
+# Demo app with seeded conversations at http://localhost:8123/demo-login
+serve:
+	docker run --rm -t -p 8123:8000 -v "$(CURDIR)":/pkg -w /pkg -u "$$(id -u):$$(id -g)" -e COMPOSER_HOME=/tmp/composer -e HOME=/tmp --entrypoint "" $(IMAGE) composer serve
+
+.PHONY: serve

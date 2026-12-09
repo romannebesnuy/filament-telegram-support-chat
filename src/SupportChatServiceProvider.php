@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace RomanNebesnuy\FilamentTelegramSupportChat;
 
+use Filament\Support\Assets\Css;
+use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Contracts\Foundation\Application;
+use Livewire\Livewire;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotTokenResolver;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Exceptions\MissingConfiguration;
+use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationList;
+use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationThread;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -55,5 +60,15 @@ class SupportChatServiceProvider extends PackageServiceProvider
                 return $app->make($class);
             });
         }
+    }
+
+    public function packageBooted(): void
+    {
+        Livewire::component('filament-telegram-support-chat.conversation-list', ConversationList::class);
+        Livewire::component('filament-telegram-support-chat.conversation-thread', ConversationThread::class);
+
+        FilamentAsset::register([
+            Css::make('support-chat', __DIR__.'/../resources/dist/support-chat.css'),
+        ], 'romannebesnuy/filament-telegram-support-chat');
     }
 }

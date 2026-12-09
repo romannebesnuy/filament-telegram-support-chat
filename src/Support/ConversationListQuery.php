@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace RomanNebesnuy\FilamentTelegramSupportChat\Support;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
+use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantKey;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+
+/**
+ * Builds the Active / Previous conversation sections for the inbox.
+ */
+final readonly class ConversationListQuery
+{
+    public const int SEARCH_PARTICIPANT_LIMIT = 200;
+
+    public function __construct(private ParticipantProvider $participants) {}
+
+    /**
+     * @return Collection<int, Conversation>
+     */
+    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit): Collection
+    {
+        $query = $this->base($search, $unreadOnly);
+        $cutoff = CarbonImmutable::now()->subDays($activeWindowDays);
+
+        if ($section === 'active') {
+            $query->where(fn (Builder $active): Builder => $active
+                ->where('last_message_at', '>=', $cutoff)
+                ->orWhere(fn (Builder $unread): Builder => $this->whereHasUnread($unread)));
+        } else {
+            $query->where(fn (Builder $previous): Builder => $previous
+                ->where(fn (Builder $old): Builder => $old->whereNull('last_message_at')->orWhere('last_message_at', '<', $cutoff))
+                ->whereNot(fn (Builder $unread): Builder => $this->whereHasUnread($unread)));
+        }
+
+        return $query
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
+            ->limit($limit + 1)
+            ->get();
+    }
+
+    /**
+     * Cheap change detector for polling: any summary update bumps updated_at.
+     */
+    public function fingerprint(): string
+    {
+        $latest = Conversation::query()->max('updated_at');
+
+        return (is_scalar($latest) ? (string) $latest : '').'|'.Conversation::query()->count();
+    }
+
+    public function totalUnreadConversations(): int
+    {
+        return $this->whereHasUnread(Conversation::query())->count();
+    }
+
+    /**
+     * @return Builder<Conversation>
+     */
+    private function base(string $search, bool $unreadOnly): Builder
+    {
+        $query = Conversation::query()->withUnreadCount();
+        $search = trim($search);
+
+        if ($search !== '') {
+            $keys = array_map(
+                fn ($participant): ParticipantKey => $participant->key(),
+                $this->participants->search($search, self::SEARCH_PARTICIPANT_LIMIT),
+            );
+
+            $query->where(function (Builder $matches) use ($keys, $search): void {
+                $matches->where('last_message_preview', 'like', '%'.addcslashes($search, '%_\\').'%');
+
+                foreach ($keys as $key) {
+                    $matches->orWhere(fn (Builder $participant): Builder => $participant
+                        ->where('participant_type', $key->type)
+                        ->where('participant_id', $key->id));
+                }
+            });
+        }
+
+        if ($unreadOnly) {
+            $this->whereHasUnread($query);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @param  Builder<Conversation>  $query
+     * @return Builder<Conversation>
+     */
+    private function whereHasUnread(Builder $query): Builder
+    {
+        $conversations = (new Conversation)->getTable();
+        $messages = (new Message)->getTable();
+
+        return $query->whereHas('messages', fn (Builder $message): Builder => $message
+            ->where($messages.'.direction', Direction::Inbound->value)
+            ->where(fn (Builder $pointer): Builder => $pointer
+                ->whereNull($conversations.'.staff_read_message_id')
+                ->orWhereColumn($messages.'.id', '>', $conversations.'.staff_read_message_id')));
+    }
+}

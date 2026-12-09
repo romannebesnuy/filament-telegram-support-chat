@@ -47,7 +47,8 @@
     "autoload-dev": {
         "psr-4": {
             "RomanNebesnuy\\FilamentTelegramSupportChat\\Tests\\": "tests/",
-            "Workbench\\App\\": "workbench/app/"
+            "Workbench\\App\\": "workbench/app/",
+            "Workbench\\Database\\Seeders\\": "workbench/database/seeders/"
         }
     },
     "scripts": {
@@ -55,7 +56,13 @@
         "test": "vendor/bin/pest",
         "lint": "vendor/bin/pint",
         "test:lint": "vendor/bin/pint --test",
-        "test:types": "vendor/bin/phpstan analyse --memory-limit=1G"
+        "test:types": "vendor/bin/phpstan analyse --memory-limit=1G",
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php vendor/bin/testbench workbench:build --ansi",
+            "@php vendor/bin/testbench filament:assets --ansi",
+            "@php vendor/bin/testbench serve --host=0.0.0.0 --port=8000 --ansi"
+        ]
     },
     "config": {
         "sort-packages": true,

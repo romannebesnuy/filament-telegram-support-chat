@@ -1,0 +1,281 @@
+<?php
+
+declare(strict_types=1);
+
+use Carbon\CarbonImmutable;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
+use RomanNebesnuy\FilamentTelegramSupportChat\Facades\SupportChat as SupportChatFacade;
+use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChat;
+use RomanNebesnuy\FilamentTelegramSupportChat\Jobs\DeliverReply;
+use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationList;
+use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationThread;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+
+beforeEach(function (): void {
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $this->staff = $this->makeUser();
+    $this->actingAs($this->staff);
+
+    $this->olena = $this->participants->add('1', 'Olena Petrenko', '+380 67 111 2233');
+    $this->bots->addChat($this->olena->key(), 'news', '501', lastSeenAt: CarbonImmutable::now());
+    $this->ivan = $this->participants->add('2', 'Ivan Shevchenko', '@ivan');
+    $this->bots->addChat($this->ivan->key(), 'news', '502');
+});
+
+describe('page', function (): void {
+    it('shows the empty state when no conversation is selected', function (): void {
+        $this->get(SupportChat::getUrl())
+            ->assertOk()
+            ->assertSee('Select a conversation');
+    });
+
+    it('opens a participant deep link with their default bot', function (): void {
+        Livewire::withQueryParams(['participant' => $this->olena->key()->toString()])
+            ->test(SupportChat::class)
+            ->assertSet('conversationId', Conversation::query()->where('participant_id', '1')->value('id'))
+            ->assertSet('participant', null);
+    });
+
+    it('ignores an unknown conversation id in the URL', function (): void {
+        Livewire::withQueryParams(['c' => 999])
+            ->test(SupportChat::class)
+            ->assertSet('conversationId', null);
+    });
+
+    it('starts a new chat with the default bot preselected', function (): void {
+        Livewire::test(SupportChat::class)
+            ->mountAction('newChat')
+            ->fillForm(['participant' => $this->olena->key()->toString()])
+            ->assertSchemaStateSet(['bot' => 'news'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertSet('conversationId', Conversation::query()->where('participant_id', '1')->value('id'));
+    });
+
+    it('clears the selection when going back to the list', function (): void {
+        Livewire::withQueryParams(['participant' => $this->olena->key()->toString()])
+            ->test(SupportChat::class)
+            ->call('closeConversation')
+            ->assertSet('conversationId', null)
+            ->assertDispatched('ftsc-conversation-closed');
+    });
+
+    it('shows conversations with unread messages in the navigation badge', function (): void {
+        Cache::forget(SupportChat::BADGE_CACHE_KEY);
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'hi');
+
+        expect(SupportChat::getNavigationBadge())->toBe('1');
+    });
+});
+
+describe('conversation list', function (): void {
+    it('splits conversations into Active and Previous', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Recent question');
+        SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'Old message', at: CarbonImmutable::now()->subDays(30));
+        $old = Conversation::query()->where('participant_id', '2')->sole();
+        $old->forceFill(['staff_read_message_id' => $old->messages()->max('id')])->save();
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeInOrder(['Active', 'Olena Petrenko', 'Recent question', 'Previous', 'Ivan Shevchenko', 'Old message']);
+    });
+
+    it('keeps an old unread conversation in Active', function (): void {
+        SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'Still waiting', at: CarbonImmutable::now()->subDays(30));
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeInOrder(['Active', 'Ivan Shevchenko'])
+            ->assertDontSee('Previous');
+    });
+
+    it('searches by phone through the participant provider', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+        SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'two');
+
+        Livewire::test(ConversationList::class)
+            ->set('search', '111 2233')
+            ->assertSee('Olena Petrenko')
+            ->assertDontSee('Ivan Shevchenko');
+    });
+
+    it('shows a nothing-found state', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+
+        Livewire::test(ConversationList::class)
+            ->set('search', 'zzz')
+            ->assertSee('Nothing found.');
+    });
+
+    it('prefixes our own last message with You', function (): void {
+        Queue::fake();
+        $conversation = SupportChatFacade::conversationFor($this->olena, 'news', '501');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $conversation->id])
+            ->set('body', 'See you Sunday')
+            ->call('send');
+
+        Livewire::test(ConversationList::class)->assertSeeInOrder(['You:', 'See you Sunday']);
+    });
+
+    it('skips rendering when nothing changed', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+
+        $component = Livewire::test(ConversationList::class);
+        $component->call('loadMore', 'active');
+        expect($component->effects['html'] ?? null)->not->toBeNull();
+
+        $component->call('poll');
+        expect($component->effects['html'] ?? null)->toBeNull();
+    });
+
+    it('re-renders when a new message arrives', function (): void {
+        $component = Livewire::test(ConversationList::class);
+        $this->travel(2)->seconds();
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Brand new');
+
+        $component->call('poll')->assertSee('Brand new');
+    });
+
+    it('announces the selected conversation', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+        $id = Conversation::query()->value('id');
+
+        Livewire::test(ConversationList::class)
+            ->call('select', $id)
+            ->assertSet('selectedId', $id)
+            ->assertDispatched('ftsc-open-conversation', conversationId: $id);
+    });
+});
+
+describe('conversation thread', function (): void {
+    beforeEach(function (): void {
+        $this->conversation = SupportChatFacade::conversationFor($this->olena, 'news', '501');
+    });
+
+    it('shows messages escaped, grouped by day and with a New messages divider', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', '<b>hi</b> https://example.com');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtml('&lt;b&gt;hi&lt;/b&gt;')
+            ->assertSeeHtml('href="https://example.com"')
+            ->assertSee('Today')
+            ->assertSee('New messages');
+    });
+
+    it('marks the conversation read when asked by a visible tab', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'hello');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->call('markRead')
+            ->assertDispatched('ftsc-conversation-updated');
+
+        expect($this->conversation->fresh()->unreadCount())->toBe(0)
+            ->and((string) $this->conversation->fresh()->staff_read_by_id)->toBe((string) $this->staff->getKey());
+    });
+
+    it('sends a reply and queues its delivery', function (): void {
+        Queue::fake();
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->set('body', 'Thanks, see you on Sunday')
+            ->call('send')
+            ->assertHasNoErrors()
+            ->assertSet('body', '')
+            ->assertDispatched('ftsc-sent')
+            ->assertSee('Thanks, see you on Sunday')
+            ->assertSee('Staff');
+
+        Queue::assertPushed(DeliverReply::class);
+    });
+
+    it('shows a validation error for an empty reply', function (): void {
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->set('body', '   ')
+            ->call('send')
+            ->assertHasErrors('body');
+
+        expect(Message::query()->count())->toBe(0);
+    });
+
+    it('appends only new messages when polling', function (): void {
+        $component = Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id]);
+
+        $component->call('poll');
+        expect($component->effects['html'] ?? null)->toBeNull();
+
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Are you there?');
+
+        $component->call('poll')
+            ->assertSee('Are you there?')
+            ->assertDispatched('ftsc-new-inbound', count: 1);
+    });
+
+    it('updates a pending reply when its delivery status changes', function (): void {
+        Queue::fake();
+        $component = Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->set('body', 'Hello')
+            ->call('send');
+
+        Message::query()->update(['status' => DeliveryStatus::Failed->value, 'failure_reason' => 'Bad Request: chat not found']);
+
+        $component->call('poll')
+            ->assertSee('Bad Request: chat not found')
+            ->assertSee('Retry');
+    });
+
+    it('retries a failed reply', function (): void {
+        $failed = Message::factory()->for($this->conversation)->outbound(DeliveryStatus::Failed)->create();
+        $this->transport->willReturn(DeliveryResult::sent('1'));
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->call('retry', $failed->id);
+
+        expect($failed->fresh()->status)->toBe(DeliveryStatus::Sent);
+    });
+
+    it('disables the composer for a blocked chat', function (): void {
+        $this->bots->chats = [];
+        $this->bots->addChat($this->olena->key(), 'news', '501', blocked: true);
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSee('This person blocked the bot')
+            ->assertDontSeeHtml('<textarea');
+    });
+
+    it('loads older messages page by page', function (): void {
+        foreach (range(1, 55) as $i) {
+            Message::factory()->for($this->conversation)->create(['body' => 'msg-'.$i]);
+        }
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertDontSeeHtml('>msg-5</div>')
+            ->assertSeeHtml('>msg-6</div>')
+            ->assertSee('Load older messages')
+            ->call('loadOlder')
+            ->assertSeeHtml('>msg-1</div>')
+            ->assertSeeHtml('>msg-55</div>')
+            ->assertDontSee('Load older messages');
+    });
+
+    it('switches to another bot chat of the same participant', function (): void {
+        $this->bots->addChat($this->olena->key(), 'events', '601');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSee('Events bot')
+            ->call('switchBot', 'events')
+            ->assertDispatched('ftsc-open-conversation');
+
+        expect(Conversation::query()->where('bot_key', 'events')->where('participant_id', '1')->exists())->toBeTrue();
+    });
+
+    it('forbids users the authorize callback rejects', function (): void {
+        $this->actingAs($this->makeUser('blocked@example.com'));
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])->assertForbidden();
+    });
+});
