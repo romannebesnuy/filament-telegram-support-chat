@@ -52,6 +52,18 @@
         </div>
     </div>
 
+    @if ($isFiltered)
+        <button
+            type="button"
+            class="ftsc-icon-button ftsc-collapsed-filter"
+            x-on:click="$dispatch('ftsc-expand-list')"
+            title="{{ __('filament-telegram-support-chat::support-chat.list.filters_on') }}"
+            aria-label="{{ __('filament-telegram-support-chat::support-chat.list.filters_on') }}"
+        >
+            <x-filament::icon icon="heroicon-m-funnel" class="ftsc-icon" />
+        </button>
+    @endif
+
     <div class="ftsc-list-scroll">
         @if ($sections['active']['conversations']->isEmpty() && $sections['previous']['conversations']->isEmpty())
             <div class="ftsc-empty ftsc-empty-compact">
@@ -80,8 +92,14 @@
                             type="button"
                             wire:click="select({{ $conversation->id }})"
                             @class(['ftsc-row', 'is-selected' => $selectedId === $conversation->id, 'is-unread' => $unread > 0])
+                            title="{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}"
                         >
-                            <x-filament-telegram-support-chat::avatar :participant="$participant" />
+                            <span class="ftsc-row-avatar">
+                                <x-filament-telegram-support-chat::avatar :participant="$participant" />
+                                @if ($unread > 0)
+                                    <span class="ftsc-row-avatar-badge" aria-hidden="true">{{ $unread > 99 ? '99+' : $unread }}</span>
+                                @endif
+                            </span>
 
                             <span class="ftsc-row-main">
                                 <span class="ftsc-row-line">

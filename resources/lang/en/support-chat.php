@@ -24,6 +24,9 @@ return [
         'first_listed' => 'The first :limit are listed.',
     ],
     'list' => [
+        'collapse' => 'Collapse list',
+        'expand' => 'Expand list',
+        'filters_on' => 'Filters are on. Expand the list to see them.',
         'search' => 'Search',
         'unread_only' => 'Unread only',
         'all_bots' => 'All bots',

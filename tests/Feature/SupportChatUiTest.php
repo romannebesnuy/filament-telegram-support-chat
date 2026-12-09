@@ -38,6 +38,14 @@ describe('page', function (): void {
             ->assertSee('Select a conversation');
     });
 
+    it('lets staff collapse the conversation list to a rail', function (): void {
+        $this->get(SupportChat::getUrl())
+            ->assertOk()
+            ->assertSee('data-ftsc-collapse-toggle', false)
+            ->assertSee('Collapse list')
+            ->assertSee("mountAction('newChat')", false);
+    });
+
     it('opens a participant deep link with their default bot', function (): void {
         Livewire::withQueryParams(['participant' => $this->olena->key()->toString()])
             ->test(SupportChat::class)
@@ -113,6 +121,22 @@ describe('page', function (): void {
 });
 
 describe('conversation list', function (): void {
+    it('shows unread counts on the avatars for the collapsed rail', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeHtml('ftsc-row-avatar-badge')
+            ->assertSeeHtml('title="'.$this->olena->name.'"');
+    });
+
+    it('offers a way back to hidden filters from the collapsed rail', function (): void {
+        Livewire::test(ConversationList::class)
+            ->assertDontSeeHtml('ftsc-collapsed-filter')
+            ->set('unreadOnly', true)
+            ->assertSeeHtml('ftsc-collapsed-filter')
+            ->assertSeeHtml("\$dispatch('ftsc-expand-list')");
+    });
+
     it('splits conversations into Active and Previous', function (): void {
         SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Recent question');
         SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'Old message', at: CarbonImmutable::now()->subDays(30));
