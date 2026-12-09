@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        $conversations = (string) config('support-chat.tables.conversations', 'support_chat_conversations');
+        $messages = (string) config('support-chat.tables.messages', 'support_chat_messages');
+
+        Schema::create($conversations, function (Blueprint $table): void {
+            $table->id();
+            $table->string('participant_type');
+            $table->string('participant_id', 64);
+            $table->string('bot_key', 64);
+            $table->string('chat_id', 64);
+            $table->timestamp('last_message_at')->nullable()->index();
+            $table->timestamp('last_inbound_at')->nullable()->index();
+            $table->timestamp('last_reply_at')->nullable();
+            $table->string('last_message_preview', 160)->nullable();
+            $table->string('last_message_direction', 8)->nullable();
+            $table->unsignedBigInteger('staff_read_message_id')->nullable();
+            $table->timestamp('staff_read_at')->nullable();
+            $this->userKeyColumn($table, 'staff_read_by_id');
+            $table->timestamp('pinned_at')->nullable();
+            $table->timestamps();
+
+            $table->unique(['participant_type', 'participant_id', 'bot_key']);
+        });
+
+        Schema::create($messages, function (Blueprint $table) use ($conversations): void {
+            $table->id();
+            $table->foreignId('conversation_id')->constrained($conversations)->cascadeOnDelete();
+            $table->string('direction', 8);
+            $table->text('body');
+            $table->string('status', 16);
+            $table->text('failure_reason')->nullable();
+            $table->string('external_message_id', 64)->nullable();
+            $this->userKeyColumn($table, 'sent_by_id');
+            $table->timestamp('sent_at')->nullable();
+            $table->timestamps();
+
+            $table->index(['conversation_id', 'id']);
+            $table->index(['conversation_id', 'external_message_id']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists((string) config('support-chat.tables.messages', 'support_chat_messages'));
+        Schema::dropIfExists((string) config('support-chat.tables.conversations', 'support_chat_conversations'));
+    }
+
+    /**
+     * Matches the staff user model's key type (int, UUID or ULID).
+     */
+    private function userKeyColumn(Blueprint $table, string $column): void
+    {
+        $userModel = config('support-chat.user_model');
+        $keyType = 'int';
+
+        if (is_string($userModel) && is_subclass_of($userModel, Model::class)) {
+            $keyType = (new $userModel)->getKeyType();
+        }
+
+        if ($keyType === 'int') {
+            $table->unsignedBigInteger($column)->nullable();
+
+            return;
+        }
+
+        $table->string($column, 36)->nullable();
+    }
+};

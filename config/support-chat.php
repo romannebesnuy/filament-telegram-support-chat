@@ -2,15 +2,49 @@
 
 declare(strict_types=1);
 
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\ConfigBotTokenResolver;
+use RomanNebesnuy\FilamentTelegramSupportChat\Transports\TelegramBotSdkTransport;
+
 return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Integration classes
+    |--------------------------------------------------------------------------
+    |
+    | Your app tells the plugin who can be chatted with (ParticipantProvider)
+    | and through which bots (BotProvider). The transport sends replies.
+    | You can also bind these contracts in a service provider instead.
+    |
+    */
+
+    'participant_provider' => null,
+
+    'bot_provider' => null,
+
+    'transport' => TelegramBotSdkTransport::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Bundled Telegram transport
+    |--------------------------------------------------------------------------
+    |
+    | Bot tokens keyed by the bot keys your BotProvider returns. Replace the
+    | token resolver to look tokens up elsewhere, such as your database.
+    |
+    */
+
+    'telegram' => [
+        'token_resolver' => ConfigBotTokenResolver::class,
+        'bots' => [
+            'default' => env('TELEGRAM_BOT_TOKEN'),
+        ],
+    ],
 
     /*
     |--------------------------------------------------------------------------
     | Table names
     |--------------------------------------------------------------------------
-    |
-    | Rename the plugin's tables if they clash with tables in your app.
-    |
     */
 
     'tables' => [
@@ -31,13 +65,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Reply delivery queue
+    | Reply delivery
     |--------------------------------------------------------------------------
+    |
+    | Queue connection and name for the delivery job, and an optional named
+    | rate limiter (RateLimiter::for(...)) to respect Telegram limits.
+    |
     */
 
     'queue' => [
         'connection' => env('SUPPORT_CHAT_QUEUE_CONNECTION'),
         'name' => env('SUPPORT_CHAT_QUEUE'),
     ],
+
+    'rate_limiter' => null,
 
 ];

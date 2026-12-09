@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Schema;
+
+it('creates the support chat tables', function (): void {
+    expect(Schema::hasTable('support_chat_conversations'))->toBeTrue()
+        ->and(Schema::hasTable('support_chat_messages'))->toBeTrue()
+        ->and(Schema::hasColumns('support_chat_conversations', ['participant_type', 'participant_id', 'bot_key', 'staff_read_message_id', 'last_reply_at']))->toBeTrue();
+});
+
+it('rolls the tables back', function (): void {
+    (include __DIR__.'/../../database/migrations/create_support_chat_tables.php.stub')->down();
+
+    expect(Schema::hasTable('support_chat_conversations'))->toBeFalse()
+        ->and(Schema::hasTable('support_chat_messages'))->toBeFalse();
+});

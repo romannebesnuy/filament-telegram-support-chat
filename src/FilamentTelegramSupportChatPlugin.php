@@ -17,14 +17,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
 
     public const string ID = 'filament-telegram-support-chat';
 
-    protected ?string $participantProvider = null;
-
-    protected ?string $botProvider = null;
-
-    protected ?string $transport = null;
-
-    protected ?Closure $botTokenResolver = null;
-
     protected ?Closure $authorizeUsing = null;
 
     protected string|UnitEnum|Closure|null $navigationGroup = null;
@@ -40,8 +32,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
     protected int $listPollSeconds = 15;
 
     protected int $threadPollSeconds = 5;
-
-    protected ?string $rateLimiter = null;
 
     protected bool $sound = false;
 
@@ -73,48 +63,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
     public function boot(Panel $panel): void
     {
         //
-    }
-
-    /**
-     * @param  class-string  $provider  Implements Contracts\ParticipantProvider.
-     */
-    public function participants(string $provider): static
-    {
-        $this->participantProvider = $provider;
-
-        return $this;
-    }
-
-    /**
-     * @param  class-string  $provider  Implements Contracts\BotProvider.
-     */
-    public function bots(string $provider): static
-    {
-        $this->botProvider = $provider;
-
-        return $this;
-    }
-
-    /**
-     * @param  class-string  $transport  Implements Contracts\MessageTransport.
-     */
-    public function transport(string $transport): static
-    {
-        $this->transport = $transport;
-
-        return $this;
-    }
-
-    /**
-     * Resolves a bot token from a bot key, for the bundled Telegram transport.
-     *
-     * @param  Closure(string): string  $resolver
-     */
-    public function botTokenResolver(Closure $resolver): static
-    {
-        $this->botTokenResolver = $resolver;
-
-        return $this;
     }
 
     /**
@@ -170,13 +118,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
         return $this;
     }
 
-    public function rateLimiter(?string $name): static
-    {
-        $this->rateLimiter = $name;
-
-        return $this;
-    }
-
     public function sound(bool $enabled = true): static
     {
         $this->sound = $enabled;
@@ -215,26 +156,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
         return $this->slug;
     }
 
-    public function getParticipantProvider(): ?string
-    {
-        return $this->participantProvider;
-    }
-
-    public function getBotProvider(): ?string
-    {
-        return $this->botProvider;
-    }
-
-    public function getTransport(): ?string
-    {
-        return $this->transport;
-    }
-
-    public function getBotTokenResolver(): ?Closure
-    {
-        return $this->botTokenResolver;
-    }
-
     public function getActiveWindowDays(): int
     {
         return $this->activeWindowDays;
@@ -248,11 +169,6 @@ class FilamentTelegramSupportChatPlugin implements Plugin
     public function getThreadPollSeconds(): int
     {
         return $this->threadPollSeconds;
-    }
-
-    public function getRateLimiter(): ?string
-    {
-        return $this->rateLimiter;
     }
 
     public function hasSound(): bool

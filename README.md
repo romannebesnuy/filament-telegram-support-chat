@@ -23,18 +23,61 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 
 ```bash
 composer require romannebesnuy/filament-telegram-support-chat
+php artisan vendor:publish --tag="filament-telegram-support-chat-migrations"
+php artisan vendor:publish --tag="filament-telegram-support-chat-config"
+php artisan migrate
 ```
+
+Register the plugin on your panel. The plugin only holds page and UI settings:
 
 ```php
 use RomanNebesnuy\FilamentTelegramSupportChat\FilamentTelegramSupportChatPlugin;
 
 $panel->plugin(
     FilamentTelegramSupportChatPlugin::make()
-        ->authorize(fn (): bool => auth()->user()?->can('View:SupportChat') ?? false),
+        ->authorize(fn (): bool => auth()->user()?->can('View:SupportChat') ?? false)
+        ->navigationGroup('Telegram'),
 );
 ```
 
-Full setup docs will follow as the features land.
+### Connect your app
+
+Anything that runs in queue workers is set in `config/support-chat.php`, or bound in a service provider. This is because Filament only builds panels when a request needs them.
+
+| Contract | Purpose |
+|---|---|
+| `Contracts\ParticipantProvider` | Who staff can chat with: search, `find`, `findMany`, returning `ParticipantData` (name, subtitle, admin URL). |
+| `Contracts\BotProvider` | A participant's bot chats (`BotChatData`: bot key, label, chat id, blocked flag, last seen), plus bot labels. |
+| `Contracts\MessageTransport` | Sends one plain-text reply and returns `DeliveryResult::sent()`, `::blocked()` or `::failed()`. Defaults to `TelegramBotSdkTransport`, which reads tokens from `support-chat.telegram.bots`. |
+
+```php
+// config/support-chat.php
+'participant_provider' => App\SupportChat\UserParticipantProvider::class,
+'bot_provider' => App\SupportChat\SingleBotProvider::class,
+'telegram' => ['bots' => ['default' => env('TELEGRAM_BOT_TOKEN')]],
+'rate_limiter' => 'telegram-messages', // optional RateLimiter::for() name
+```
+
+Record what people write to your bot from your webhook handler:
+
+```php
+use RomanNebesnuy\FilamentTelegramSupportChat\Facades\SupportChat;
+
+SupportChat::recordInbound($user, 'default', $chatId, $text, externalId: (string) $messageId);
+
+// Keep your bot's automatic replies quiet while staff are talking to this person:
+if (SupportChat::isConversationActive($user, 'default', hours: 24)) {
+    return;
+}
+```
+
+### Events
+
+- `InboundRecorded`
+- `ReplySent`
+- `ReplyBlocked`: for example, mark the chat as blocked in your app.
+- `ReplyFailed`
+- `ConversationRead`: carries the read-up-to message id and time.
 
 ## Development
 
@@ -46,7 +89,7 @@ make test      # pest
 make check     # pint + phpstan + pest
 ```
 
-Set `IMAGE=<image>` to use any Docker image that has PHP 8.3+ and Composer.
+Set `IMAGE=<image>` to use any Docker image that has PHP 8.5 and Composer.
 
 ## Credits
 
