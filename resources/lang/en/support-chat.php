@@ -107,6 +107,7 @@ return [
         'typing' => '{1} :names is typing…|[2,*] :names are typing…',
         'search' => 'Search in this chat',
         'search_placeholder' => 'Search messages in this chat',
+        'show_latest' => 'Show the latest messages',
         'search_empty' => 'No messages found.',
         'assignee' => 'Assigned to',
         'unassigned' => 'Unassigned',

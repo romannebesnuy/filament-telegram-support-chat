@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\Url;
 use Override;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
@@ -78,7 +79,12 @@ class SupportChatReports extends Page
         $to = CarbonImmutable::now();
         $from = $to->setTimezone($timezone)->subDays($days - 1)->startOfDay();
 
-        $report = resolve(SupportChatStats::class)->build($from, $to, $timezone);
+        $report = Cache::remember(
+            // Recomputed at most every five minutes.
+            'filament-telegram-support-chat.report.'.$days.'.'.$to->format('YmdH').'.'.intdiv((int) $to->format('i'), 5),
+            300,
+            fn (): array => resolve(SupportChatStats::class)->build($from, $to, $timezone),
+        );
         $bots = resolve(BotProvider::class);
 
         return [

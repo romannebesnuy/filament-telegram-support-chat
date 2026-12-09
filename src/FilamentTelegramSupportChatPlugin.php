@@ -163,8 +163,9 @@ class FilamentTelegramSupportChatPlugin implements Plugin
     }
 
     /**
-     * The staff a conversation can be assigned to. Defaults to every user of
-     * the configured user model, which suits small teams only.
+     * The staff a conversation can be assigned to. Defaults to the first 200
+     * users of the configured user model, which only suits a user table that
+     * holds staff alone: pass the people who can use the support chat.
      *
      * @param  Closure(): iterable<mixed>  $callback
      */
@@ -195,7 +196,7 @@ class FilamentTelegramSupportChatPlugin implements Plugin
         } else {
             /** @var class-string<Model> $userModel */
             $userModel = config('support-chat.user_model');
-            $users = $userModel::query()->limit(200)->get();
+            $users = $userModel::query()->orderBy((new $userModel)->getKeyName())->limit(200)->get();
         }
 
         $options = [];

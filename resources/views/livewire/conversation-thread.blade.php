@@ -372,6 +372,14 @@
                 <p class="ftsc-empty-text">{{ __('filament-telegram-support-chat::support-chat.thread.no_messages') }}</p>
             </div>
         @endforelse
+
+        @if ($hasNewer)
+            <div class="ftsc-load-older">
+                <button type="button" wire:click="showLatest" data-ftsc-show-latest>
+                    {{ __('filament-telegram-support-chat::support-chat.thread.show_latest') }}
+                </button>
+            </div>
+        @endif
     </div>
 
     <button

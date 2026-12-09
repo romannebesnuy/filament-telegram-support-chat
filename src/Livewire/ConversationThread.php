@@ -43,6 +43,15 @@ class ConversationThread extends Component
     /** Messages shown above a search result for context. */
     public const int JUMP_CONTEXT = 10;
 
+    /**
+     * The most messages rendered at once. A jump further back than this shows
+     * a window around the target instead of everything up to the newest.
+     */
+    public const int MAX_WINDOW = 300;
+
+    /** Messages shown below a jump target when the window is cut. */
+    public const int WINDOW_AFTER = 40;
+
     /** @var list<string> */
     public const array SNOOZE_PRESETS = ['1h', '3h', 'tomorrow', 'next_week'];
 
@@ -56,6 +65,10 @@ class ConversationThread extends Component
     /** Newest message id the browser has. */
     #[Locked]
     public int $lastSeenId = 0;
+
+    /** Newest message id rendered while viewing an older window; null shows up to the newest. */
+    #[Locked]
+    public ?int $windowEndId = null;
 
     /** Read pointer when the thread opened, for the "New messages" divider. */
     #[Locked]
@@ -188,6 +201,10 @@ class ConversationThread extends Component
         $this->stopTyping();
         $this->lastSeenId = max($this->lastSeenId, $message->id);
         $this->oldestLoadedId = $this->oldestLoadedId === 0 ? $message->id : $this->oldestLoadedId;
+
+        if ($this->windowEndId !== null) {
+            $this->showLatest();
+        }
         $this->pendingIds = $this->pendingMessageIds();
 
         $this->dispatch('ftsc-sent');
@@ -299,7 +316,9 @@ class ConversationThread extends Component
             return;
         }
 
-        if ($this->oldestLoadedId === 0 || $messageId < $this->oldestLoadedId) {
+        $isRendered = $this->oldestLoadedId > 0 && $messageId >= $this->oldestLoadedId && ($this->windowEndId === null || $messageId <= $this->windowEndId);
+
+        if (! $isRendered) {
             $contextId = $conversation->messages()
                 ->where('id', '<', $messageId)
                 ->latest('id')
@@ -307,9 +326,27 @@ class ConversationThread extends Component
                 ->value('id');
 
             $this->oldestLoadedId = is_numeric($contextId) ? (int) $contextId : (int) $conversation->messages()->min('id');
+            $this->windowEndId = null;
+
+            if ($conversation->messages()->where('id', '>=', $this->oldestLoadedId)->count() > self::MAX_WINDOW) {
+                $endId = $conversation->messages()->where('id', '>', $messageId)->orderBy('id')->skip(self::WINDOW_AFTER - 1)->value('id');
+                $this->windowEndId = is_numeric($endId) ? (int) $endId : null;
+            }
         }
 
         $this->dispatch('ftsc-scroll-to-message', messageId: $messageId);
+    }
+
+    /**
+     * Leaves an older window and shows the newest messages again.
+     */
+    public function showLatest(): void
+    {
+        $this->authorizeAccess();
+        $this->windowEndId = null;
+        $recentIds = $this->conversation()->messages()->latest('id')->limit(self::PAGE_SIZE)->pluck('id');
+        $this->oldestLoadedId = (int) ($recentIds->min() ?? 0);
+        $this->dispatch('ftsc-sent');
     }
 
     public function assign(?string $userId): void
@@ -351,12 +388,12 @@ class ConversationThread extends Component
     }
 
     /**
-     * @param  list<int|string>  $tags  tag ids, or names for new tags
+     * @param  array<mixed>  $tags  tag ids (integers), or names for new tags (strings)
      */
     public function setTags(array $tags): void
     {
         $this->authorizeAccess();
-        $tags = array_values(array_filter($tags, fn (int|string $tag): bool => is_int($tag) || trim($tag) !== ''));
+        $tags = array_values(array_filter($tags, fn (mixed $tag): bool => is_int($tag) || (is_string($tag) && trim($tag) !== '')));
 
         resolve(SetConversationTags::class)->handle($this->conversation(), array_slice($tags, 0, 20));
         $this->dispatch('ftsc-conversation-updated');
@@ -429,7 +466,7 @@ class ConversationThread extends Component
         $messages = $conversation->messages()
             ->with(['sender', 'replyTo.sender'])
             ->where('id', '>=', $this->oldestLoadedId)
-            ->where('id', '<=', max($this->lastSeenId, $this->oldestLoadedId))
+            ->where('id', '<=', $this->windowEndId ?? max($this->lastSeenId, $this->oldestLoadedId))
             ->orderBy('id')
             ->get();
 
@@ -443,6 +480,7 @@ class ConversationThread extends Component
             'botOptions' => $this->botOptions($chats, $currentChat, $conversation->bot_key),
             'isBlocked' => ! $currentChat instanceof BotChatData || $currentChat->isBlocked,
             'items' => ThreadItems::build($messages, $this->unreadAfterId),
+            'hasNewer' => $this->windowEndId !== null,
             'hasOlder' => $this->oldestLoadedId > 0 && $conversation->messages()->where('id', '<', $this->oldestLoadedId)->exists(),
             'maxLength' => SendReply::MAX_LENGTH,
             'pollSeconds' => FilamentTelegramSupportChatPlugin::get()->getThreadPollSeconds(),

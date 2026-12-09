@@ -177,7 +177,7 @@ class ConversationList extends Component
         $conversation = Conversation::query()->find($conversationId);
         $userId = auth()->user()?->getAuthIdentifier();
 
-        if ($conversation instanceof Conversation && $userId !== null) {
+        if ($conversation instanceof Conversation && $userId !== null && array_key_exists((string) $userId, FilamentTelegramSupportChatPlugin::get()->getAssignableUsers())) {
             resolve(AssignConversation::class)->handle($conversation, (string) $conversation->assigned_to_id === (string) $userId ? null : $userId);
             $this->dispatch('ftsc-conversation-updated');
         }

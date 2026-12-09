@@ -186,12 +186,12 @@ describe('assignment, status and tags', function (): void {
     it('creates and syncs tags', function (): void {
         $existing = Tag::query()->create(['name' => 'payment']);
 
-        resolve(SetConversationTags::class)->handle($this->conversation, [$existing->id, '  New   tag ', '']);
+        resolve(SetConversationTags::class)->handle($this->conversation, [$existing->id, '  New   tag ', '', (string) $existing->id]);
 
-        expect($this->conversation->tags()->pluck('name')->all())->toBe(['New tag', 'payment']);
+        expect($this->conversation->tags()->pluck('name')->sort()->values()->all())->toBe(['1', 'New tag', 'payment']);
 
         Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
-            ->call('setTags', [$existing->id])
+            ->call('setTags', [$existing->id, null, ['x'], true])
             ->assertSeeHtml('data-ftsc-tag="'.$existing->id.'"');
 
         expect($this->conversation->tags()->pluck('name')->all())->toBe(['payment']);
@@ -270,6 +270,26 @@ describe('typing, search and alerts', function (): void {
         $component->call('jumpTo', $old->id)
             ->assertSee('The invoice number is 4471')
             ->assertDispatched('ftsc-scroll-to-message', messageId: $old->id);
+    });
+
+    it('shows a window around a far jump target instead of the whole history', function (): void {
+        $old = SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Very first question');
+
+        foreach (range(1, ConversationThread::MAX_WINDOW + 20) as $i) {
+            Message::factory()->for($this->conversation)->create(['body' => 'filler '.$i]);
+        }
+
+        $component = Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->call('jumpTo', $old->id)
+            ->assertSee('Very first question')
+            ->assertSee('Show the latest messages')
+            ->assertSeeHtml('>filler 40</div>')
+            ->assertDontSeeHtml('>filler 41</div>');
+
+        $component->call('showLatest')
+            ->assertDontSee('Very first question')
+            ->assertSeeHtml('>filler '.(ConversationThread::MAX_WINDOW + 20).'</div>')
+            ->assertDontSee('Show the latest messages');
     });
 
     it('alerts about new messages in unassigned chats and in mine, not in others', function (): void {
