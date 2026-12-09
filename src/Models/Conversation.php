@@ -31,6 +31,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
  * @property CarbonImmutable|null $staff_read_at
  * @property int|string|null $staff_read_by_id
  * @property CarbonImmutable|null $pinned_at
+ * @property CarbonImmutable|null $hidden_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $unread_count
@@ -126,6 +127,7 @@ class Conversation extends Model
             'staff_read_message_id' => 'integer',
             'staff_read_at' => 'immutable_datetime',
             'pinned_at' => 'immutable_datetime',
+            'hidden_at' => 'immutable_datetime',
         ];
     }
 }

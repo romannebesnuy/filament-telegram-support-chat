@@ -34,6 +34,11 @@
                 <span>{{ __('filament-telegram-support-chat::support-chat.list.unread_only') }}</span>
             </label>
 
+            <label class="ftsc-filter">
+                <x-filament::input.checkbox wire:model.live="showHidden" data-ftsc-show-hidden />
+                <span>{{ __('filament-telegram-support-chat::support-chat.list.show_hidden') }}</span>
+            </label>
+
             @if ($botFilterOptions !== [])
                 <x-filament::input.wrapper class="ftsc-bot-filter">
                     <x-filament::input.select
@@ -87,7 +92,15 @@
                         $unread = (int) $conversation->unread_count;
                     @endphp
 
-                    <li wire:key="ftsc-row-{{ $conversation->id }}-{{ $conversation->updated_at?->getTimestamp() }}-{{ $unread }}">
+                    @php
+                        $isFavorite = $conversation->pinned_at !== null;
+                        $isHidden = $conversation->hidden_at !== null;
+                    @endphp
+
+                    <li
+                        wire:key="ftsc-row-{{ $conversation->id }}-{{ $conversation->updated_at?->getTimestamp() }}-{{ $unread }}"
+                        @class(['ftsc-row-item', 'is-favorite' => $isFavorite, 'is-hidden' => $isHidden])
+                    >
                         <button
                             type="button"
                             wire:click="select({{ $conversation->id }})"
@@ -122,9 +135,38 @@
                                         <span class="ftsc-unread-pill" aria-label="{{ trans_choice('filament-telegram-support-chat::support-chat.list.unread_count', $unread, ['count' => $unread]) }}">{{ $unread > 99 ? '99+' : $unread }}</span>
                                     @endif
                                 </span>
-                                <span class="ftsc-bot-badge">{{ $botLabels[$conversation->bot_key] ?? $conversation->bot_key }}</span>
+                                <span class="ftsc-row-badges">
+                                    <span class="ftsc-bot-badge">{{ $botLabels[$conversation->bot_key] ?? $conversation->bot_key }}</span>
+                                    @if ($isHidden)
+                                        <span class="ftsc-bot-badge ftsc-hidden-badge">{{ __('filament-telegram-support-chat::support-chat.list.hidden') }}</span>
+                                    @endif
+                                </span>
                             </span>
                         </button>
+
+                        <span class="ftsc-row-actions">
+                            <button
+                                type="button"
+                                wire:click="toggleFavorite({{ $conversation->id }})"
+                                @class(['ftsc-row-action', 'is-active' => $isFavorite])
+                                data-ftsc-favorite="{{ $conversation->id }}"
+                                title="{{ $isFavorite ? __('filament-telegram-support-chat::support-chat.list.remove_favorite') : __('filament-telegram-support-chat::support-chat.list.add_favorite') }}"
+                                aria-label="{{ $isFavorite ? __('filament-telegram-support-chat::support-chat.list.remove_favorite') : __('filament-telegram-support-chat::support-chat.list.add_favorite') }}"
+                                aria-pressed="{{ $isFavorite ? 'true' : 'false' }}"
+                            >
+                                <x-filament::icon :icon="$isFavorite ? 'heroicon-s-star' : 'heroicon-o-star'" class="ftsc-icon-sm" />
+                            </button>
+                            <button
+                                type="button"
+                                wire:click="toggleHidden({{ $conversation->id }})"
+                                class="ftsc-row-action"
+                                data-ftsc-hide="{{ $conversation->id }}"
+                                title="{{ $isHidden ? __('filament-telegram-support-chat::support-chat.list.unhide') : __('filament-telegram-support-chat::support-chat.list.hide') }}"
+                                aria-label="{{ $isHidden ? __('filament-telegram-support-chat::support-chat.list.unhide') : __('filament-telegram-support-chat::support-chat.list.hide') }}"
+                            >
+                                <x-filament::icon :icon="$isHidden ? 'heroicon-o-eye' : 'heroicon-o-eye-slash'" class="ftsc-icon-sm" />
+                            </button>
+                        </span>
                     </li>
                 @endforeach
             </ul>

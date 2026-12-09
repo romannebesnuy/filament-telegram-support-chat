@@ -8,6 +8,7 @@ use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationHidden;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
@@ -18,6 +19,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationList;
 use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationThread;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\ConversationListQuery;
 use RomanNebesnuy\FilamentTelegramSupportChat\Tests\Fixtures\FakeCountingParticipantProvider;
 
 beforeEach(function (): void {
@@ -121,6 +123,54 @@ describe('page', function (): void {
 });
 
 describe('conversation list', function (): void {
+    it('moves a favorite conversation into its own section for everyone', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Olena writes');
+        SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'Ivan writes');
+        $ivanConversation = Conversation::query()->where('participant_id', '2')->sole();
+
+        Livewire::test(ConversationList::class)
+            ->assertDontSee('Favorites')
+            ->call('toggleFavorite', $ivanConversation->id)
+            ->assertSeeInOrder(['Favorites', 'Ivan Shevchenko', 'Active', 'Olena Petrenko'])
+            ->assertSeeHtml('aria-pressed="true"');
+
+        expect($ivanConversation->refresh()->pinned_at)->not->toBeNull();
+
+        $this->actingAs($this->makeUser('colleague@example.com'));
+
+        Livewire::test(ConversationList::class)->assertSeeInOrder(['Favorites', 'Ivan Shevchenko']);
+
+        Livewire::test(ConversationList::class)->call('toggleFavorite', $ivanConversation->id);
+
+        expect($ivanConversation->refresh()->pinned_at)->toBeNull();
+    });
+
+    it('hides a conversation until staff ask to see hidden ones', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Olena writes');
+        $conversation = Conversation::query()->sole();
+
+        Livewire::test(ConversationList::class)
+            ->assertSee('Olena Petrenko')
+            ->call('toggleHidden', $conversation->id)
+            ->assertDontSee('Olena Petrenko')
+            ->set('showHidden', true)
+            ->assertSee('Olena Petrenko')
+            ->assertSee('Hidden')
+            ->assertSee('Show chat in the list again');
+
+        expect(resolve(ConversationListQuery::class)->totalUnreadConversations())->toBe(0);
+    });
+
+    it('shows a hidden conversation again when the person writes', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'First');
+        $conversation = Conversation::query()->sole();
+        resolve(SetConversationHidden::class)->handle($conversation, true);
+
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Are you there?');
+
+        expect($conversation->refresh()->hidden_at)->toBeNull();
+    });
+
     it('shows unread counts on the avatars for the collapsed rail', function (): void {
         SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
 

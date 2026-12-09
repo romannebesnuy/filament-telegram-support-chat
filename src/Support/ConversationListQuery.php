@@ -14,7 +14,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
 
 /**
- * Builds the Active / Previous conversation sections for the inbox.
+ * Builds the Favorites / Active / Previous conversation sections for the inbox.
  */
 final readonly class ConversationListQuery
 {
@@ -25,16 +25,20 @@ final readonly class ConversationListQuery
     /**
      * @return Collection<int, Conversation>
      */
-    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit, ?string $botKey = null): Collection
+    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit, ?string $botKey = null, bool $includeHidden = false): Collection
     {
-        $query = $this->base($search, $unreadOnly, $botKey);
+        $query = $this->base($search, $unreadOnly, $botKey, $includeHidden);
         $cutoff = CarbonImmutable::now()->subDays($activeWindowDays);
 
-        if ($section === 'active') {
+        if ($section === 'favorites') {
+            $query->whereNotNull('pinned_at');
+        } elseif ($section === 'active') {
+            $query->whereNull('pinned_at');
             $query->where(fn (Builder $active): Builder => $active
                 ->where('last_message_at', '>=', $cutoff)
                 ->orWhere(fn (Builder $unread): Builder => $this->whereHasUnread($unread)));
         } else {
+            $query->whereNull('pinned_at');
             $query->where(fn (Builder $previous): Builder => $previous
                 ->where(fn (Builder $old): Builder => $old->whereNull('last_message_at')->orWhere('last_message_at', '<', $cutoff))
                 ->whereNot(fn (Builder $unread): Builder => $this->whereHasUnread($unread)));
@@ -74,15 +78,19 @@ final readonly class ConversationListQuery
 
     public function totalUnreadConversations(): int
     {
-        return $this->whereHasUnread(Conversation::query())->count();
+        return $this->whereHasUnread(Conversation::query()->whereNull('hidden_at'))->count();
     }
 
     /**
      * @return Builder<Conversation>
      */
-    private function base(string $search, bool $unreadOnly, ?string $botKey): Builder
+    private function base(string $search, bool $unreadOnly, ?string $botKey, bool $includeHidden): Builder
     {
         $query = Conversation::query()->withUnreadCount();
+
+        if (! $includeHidden) {
+            $query->whereNull('hidden_at');
+        }
         $search = trim($search);
 
         if ($botKey !== null && $botKey !== '') {

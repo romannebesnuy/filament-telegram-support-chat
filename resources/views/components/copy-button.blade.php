@@ -25,7 +25,7 @@
     title="{{ $label }}"
     aria-label="{{ $label }}"
 >
-    <x-filament::icon icon="heroicon-m-clipboard" class="ftsc-icon-xs" x-show="! copied" />
-    <x-filament::icon icon="heroicon-m-clipboard-document-check" class="ftsc-icon-xs" x-show="copied" x-cloak />
+    <x-filament::icon icon="heroicon-o-document-duplicate" class="ftsc-icon-sm" x-show="! copied" />
+    <x-filament::icon icon="heroicon-o-check" class="ftsc-icon-sm" x-show="copied" x-cloak />
     <span class="ftsc-sr-only" aria-live="polite" x-text="copied ? @js($copiedLabel) : ''"></span>
 </button>

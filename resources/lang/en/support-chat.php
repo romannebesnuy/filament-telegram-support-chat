@@ -24,6 +24,13 @@ return [
         'first_listed' => 'The first :limit are listed.',
     ],
     'list' => [
+        'favorites' => 'Favorites',
+        'show_hidden' => 'Show hidden',
+        'hidden' => 'Hidden',
+        'add_favorite' => 'Add to favorites',
+        'remove_favorite' => 'Remove from favorites',
+        'hide' => 'Hide chat',
+        'unhide' => 'Show chat in the list again',
         'collapse' => 'Collapse list',
         'expand' => 'Expand list',
         'filters_on' => 'Filters are on. Expand the list to see them.',

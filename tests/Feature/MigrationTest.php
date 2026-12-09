@@ -25,3 +25,11 @@ it('keeps index names within the MySQL and MariaDB 64 character limit', function
     expect($names)->not->toBeEmpty()
         ->and($names->filter(fn (string $name): bool => strlen($name) > 64)->all())->toBe([]);
 });
+
+it('adds the hidden_at column and removes it on rollback', function (): void {
+    expect(Schema::hasColumn('support_chat_conversations', 'hidden_at'))->toBeTrue();
+
+    (include __DIR__.'/../../database/migrations/add_hidden_at_to_support_chat_conversations.php.stub')->down();
+
+    expect(Schema::hasColumn('support_chat_conversations', 'hidden_at'))->toBeFalse();
+});

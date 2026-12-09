@@ -59,6 +59,8 @@ final class RecordInbound
 
             $conversation->forceFill([
                 'chat_id' => $chatId,
+                // A hidden conversation comes back when the person writes again.
+                'hidden_at' => null,
                 'last_inbound_at' => $conversation->last_inbound_at?->max($at) ?? $at,
                 ...($isNewest ? [
                     'last_message_at' => $at,

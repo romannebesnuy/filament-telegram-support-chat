@@ -8,6 +8,8 @@ use Illuminate\Contracts\View\View;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationFavorite;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationHidden;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\FilamentTelegramSupportChatPlugin;
@@ -30,7 +32,12 @@ class ConversationList extends Component
     #[Url(as: 'bot', except: '')]
     public string $botKey = '';
 
+    #[Url(as: 'hidden', except: false)]
+    public bool $showHidden = false;
+
     public ?int $selectedId = null;
+
+    public int $favoritesLimit = self::PAGE_SIZE;
 
     public int $activeLimit = self::PAGE_SIZE;
 
@@ -88,9 +95,31 @@ class ConversationList extends Component
         $this->fingerprint = $fingerprint;
     }
 
+    public function toggleFavorite(int $conversationId): void
+    {
+        $this->authorizeAccess();
+        $conversation = Conversation::query()->find($conversationId);
+
+        if ($conversation instanceof Conversation) {
+            resolve(SetConversationFavorite::class)->handle($conversation, $conversation->pinned_at === null);
+        }
+    }
+
+    public function toggleHidden(int $conversationId): void
+    {
+        $this->authorizeAccess();
+        $conversation = Conversation::query()->find($conversationId);
+
+        if ($conversation instanceof Conversation) {
+            resolve(SetConversationHidden::class)->handle($conversation, $conversation->hidden_at === null);
+        }
+    }
+
     public function loadMore(string $section): void
     {
-        if ($section === 'active') {
+        if ($section === 'favorites') {
+            $this->favoritesLimit += self::PAGE_SIZE;
+        } elseif ($section === 'active') {
             $this->activeLimit += self::PAGE_SIZE;
         } else {
             $this->previousLimit += self::PAGE_SIZE;
@@ -116,22 +145,25 @@ class ConversationList extends Component
         $botKeys = $query->botKeys();
         $botKey = in_array($this->botKey, $botKeys, true) ? $this->botKey : null;
 
-        $active = $query->section('active', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->activeLimit, $botKey);
-        $previous = $query->section('previous', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->previousLimit, $botKey);
+        $favorites = $query->section('favorites', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->favoritesLimit, $botKey, $this->showHidden);
+        $active = $query->section('active', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->activeLimit, $botKey, $this->showHidden);
+        $previous = $query->section('previous', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->previousLimit, $botKey, $this->showHidden);
 
+        $hasMoreFavorites = $favorites->count() > $this->favoritesLimit;
+        $favorites = $favorites->take($this->favoritesLimit);
         $hasMoreActive = $active->count() > $this->activeLimit;
         $hasMorePrevious = $previous->count() > $this->previousLimit;
         $active = $active->take($this->activeLimit);
         $previous = $previous->take($this->previousLimit);
 
         $participants = resolve(ParticipantProvider::class)->findMany(
-            array_values($active->concat($previous)->map(fn (Conversation $conversation) => $conversation->participantKey())->all()),
+            array_values($favorites->concat($active)->concat($previous)->map(fn (Conversation $conversation) => $conversation->participantKey())->all()),
         );
 
         $bots = resolve(BotProvider::class);
         $botLabels = [];
 
-        foreach ($active->concat($previous)->pluck('bot_key')->concat($botKeys)->unique() as $key) {
+        foreach ($favorites->concat($active)->concat($previous)->pluck('bot_key')->concat($botKeys)->unique() as $key) {
             $botLabels[$key] = $bots->label($key);
         }
 
@@ -148,6 +180,7 @@ class ConversationList extends Component
 
         return view($view, [
             'sections' => [
+                'favorites' => ['conversations' => $favorites, 'hasMore' => $hasMoreFavorites],
                 'active' => ['conversations' => $active, 'hasMore' => $hasMoreActive],
                 'previous' => ['conversations' => $previous, 'hasMore' => $hasMorePrevious],
             ],
@@ -160,8 +193,14 @@ class ConversationList extends Component
         ]);
     }
 
+    public function updatedShowHidden(): void
+    {
+        $this->resetLimits();
+    }
+
     protected function resetLimits(): void
     {
+        $this->favoritesLimit = self::PAGE_SIZE;
         $this->activeLimit = self::PAGE_SIZE;
         $this->previousLimit = self::PAGE_SIZE;
     }
