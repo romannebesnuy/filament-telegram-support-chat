@@ -60,7 +60,8 @@ it('delivers the reply through the transport', function (): void {
     expect($message->status)->toBe(DeliveryStatus::Sent)
         ->and($message->sent_at)->not->toBeNull()
         ->and($message->external_message_id)->toBe('9001')
-        ->and($this->transport->sent)->toBe([['botKey' => 'news', 'chatId' => '555', 'text' => 'Hello']]);
+        ->and($message->telegram_message_id)->toBe('9001')
+        ->and($this->transport->sent)->toBe([['botKey' => 'news', 'chatId' => '555', 'text' => 'Hello', 'replyTo' => null]]);
 
     Event::assertDispatched(ReplySent::class);
 });

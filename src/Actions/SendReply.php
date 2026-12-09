@@ -28,7 +28,7 @@ final class SendReply
     /**
      * @throws ValidationException
      */
-    public function handle(Conversation $conversation, string $body, ?Authenticatable $sender = null, string $field = 'body'): Message
+    public function handle(Conversation $conversation, string $body, ?Authenticatable $sender = null, string $field = 'body', ?Message $replyTo = null): Message
     {
         $body = trim($body);
 
@@ -46,14 +46,19 @@ final class SendReply
             throw ValidationException::withMessages([$field => __('filament-telegram-support-chat::support-chat.validation.chat_unavailable')]);
         }
 
+        if ($replyTo instanceof Message && ($replyTo->conversation_id !== $conversation->id || $replyTo->isNote())) {
+            $replyTo = null;
+        }
+
         $now = CarbonImmutable::now();
 
-        $message = DB::transaction(function () use ($conversation, $body, $sender, $chat, $now): Message {
+        $message = DB::transaction(function () use ($conversation, $body, $sender, $chat, $now, $replyTo): Message {
             $message = $conversation->messages()->create([
                 'direction' => Direction::Outbound,
                 'body' => $body,
                 'status' => DeliveryStatus::Pending,
                 'sent_by_id' => $sender?->getAuthIdentifier(),
+                'reply_to_id' => $replyTo?->id,
             ]);
 
             $conversation->forceFill([

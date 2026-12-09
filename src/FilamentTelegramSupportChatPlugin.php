@@ -8,7 +8,10 @@ use Closure;
 use Filament\Contracts\Plugin;
 use Filament\Panel;
 use Filament\Support\Concerns\EvaluatesClosures;
+use Illuminate\Database\Eloquent\Model;
 use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChat;
+use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChatReports;
+use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Resources\SavedReplies\SavedReplyResource;
 use UnitEnum;
 
 class FilamentTelegramSupportChatPlugin implements Plugin
@@ -35,6 +38,13 @@ class FilamentTelegramSupportChatPlugin implements Plugin
 
     protected bool $sound = false;
 
+    protected bool $savedReplies = true;
+
+    protected bool $reports = true;
+
+    /** @var (Closure(): iterable<mixed>)|null */
+    protected ?Closure $assignableUsersUsing = null;
+
     public static function make(): static
     {
         return app(static::class);
@@ -57,7 +67,14 @@ class FilamentTelegramSupportChatPlugin implements Plugin
     {
         $panel->pages([
             SupportChat::class,
+            ...($this->reports ? [SupportChatReports::class] : []),
         ]);
+
+        if ($this->savedReplies) {
+            $panel->resources([
+                SavedReplyResource::class,
+            ]);
+        }
     }
 
     public function boot(Panel $panel): void
@@ -123,6 +140,79 @@ class FilamentTelegramSupportChatPlugin implements Plugin
         $this->sound = $enabled;
 
         return $this;
+    }
+
+    /**
+     * Registers the Saved replies page, where staff prepare answers to insert in the chat.
+     */
+    public function savedReplies(bool $condition = true): static
+    {
+        $this->savedReplies = $condition;
+
+        return $this;
+    }
+
+    /**
+     * Registers the Reports page with response times and per-staff numbers.
+     */
+    public function reports(bool $condition = true): static
+    {
+        $this->reports = $condition;
+
+        return $this;
+    }
+
+    /**
+     * The staff a conversation can be assigned to. Defaults to every user of
+     * the configured user model, which suits small teams only.
+     *
+     * @param  Closure(): iterable<mixed>  $callback
+     */
+    public function assignableUsers(Closure $callback): static
+    {
+        $this->assignableUsersUsing = $callback;
+
+        return $this;
+    }
+
+    public function hasSavedReplies(): bool
+    {
+        return $this->savedReplies;
+    }
+
+    public function hasReports(): bool
+    {
+        return $this->reports;
+    }
+
+    /**
+     * @return array<string, string> user key => name, sorted by name
+     */
+    public function getAssignableUsers(): array
+    {
+        if ($this->assignableUsersUsing instanceof Closure) {
+            $users = $this->evaluate($this->assignableUsersUsing);
+        } else {
+            /** @var class-string<Model> $userModel */
+            $userModel = config('support-chat.user_model');
+            $users = $userModel::query()->limit(200)->get();
+        }
+
+        $options = [];
+
+        /** @var iterable<mixed> $users */
+        foreach ($users as $user) {
+            if ($user instanceof Model) {
+                $key = $user->getKey();
+                $name = $user->getAttribute('name');
+                $options[is_scalar($key) ? (string) $key : ''] = is_string($name) && $name !== '' ? $name : '#'.(is_scalar($key) ? (string) $key : '');
+            }
+        }
+
+        unset($options['']);
+        asort($options, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $options;
     }
 
     public function isAuthorized(): bool

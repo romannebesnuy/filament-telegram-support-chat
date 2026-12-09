@@ -20,7 +20,9 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
 final class SupportChat
 {
     /**
-     * Stores a message a participant sent to one of your bots.
+     * Stores a message a participant sent to one of your bots. Pass Telegram's
+     * own message id, and the id of the message it replies to, to enable
+     * replies in both directions.
      */
     public function recordInbound(
         ParticipantKey|ParticipantData|Model $participant,
@@ -29,8 +31,10 @@ final class SupportChat
         string $text,
         ?string $externalId = null,
         ?CarbonInterface $at = null,
+        ?string $telegramMessageId = null,
+        ?string $replyToTelegramMessageId = null,
     ): Message {
-        return resolve(RecordInbound::class)->handle(ParticipantKey::from($participant), $botKey, $chatId, $text, $externalId, $at);
+        return resolve(RecordInbound::class)->handle(ParticipantKey::from($participant), $botKey, $chatId, $text, $externalId, $at, $telegramMessageId, $replyToTelegramMessageId);
     }
 
     /**

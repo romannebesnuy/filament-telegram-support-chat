@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantKey;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
@@ -23,11 +24,36 @@ final readonly class ConversationListQuery
     public function __construct(private ParticipantProvider $participants) {}
 
     /**
+     * @param  ConversationStatus|null  $status  null lists everything except conversations snoozed right now
+     * @param  string|null  $assignee  'me', 'unassigned' or null for anyone
      * @return Collection<int, Conversation>
      */
-    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit, ?string $botKey = null, bool $includeHidden = false): Collection
-    {
+    public function section(
+        string $section,
+        string $search,
+        bool $unreadOnly,
+        int $activeWindowDays,
+        int $limit,
+        ?string $botKey = null,
+        bool $includeHidden = false,
+        ?ConversationStatus $status = null,
+        ?string $assignee = null,
+        int|string|null $currentUserId = null,
+        ?int $tagId = null,
+    ): Collection {
         $query = $this->base($search, $unreadOnly, $botKey, $includeHidden);
+
+        $status instanceof ConversationStatus ? $query->whereEffectiveStatus($status) : $query->whereNotSnoozed();
+
+        if ($assignee === 'me') {
+            $currentUserId === null ? $query->whereRaw('1 = 0') : $query->where('assigned_to_id', $currentUserId);
+        } elseif ($assignee === 'unassigned') {
+            $query->whereNull('assigned_to_id');
+        }
+
+        if ($tagId !== null) {
+            $query->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($tagId));
+        }
         $cutoff = CarbonImmutable::now()->subDays($activeWindowDays);
 
         if ($section === 'favorites') {
@@ -45,6 +71,7 @@ final readonly class ConversationListQuery
         }
 
         return $query
+            ->with(['assignee', 'tags'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->limit($limit + 1)
@@ -74,6 +101,37 @@ final readonly class ConversationListQuery
             ->pluck('bot_key')
             ->map(fn (mixed $botKey): string => (string) $botKey)
             ->all());
+    }
+
+    /**
+     * New inbound messages after an id, for staff alerts: in conversations
+     * that are not hidden and are unassigned or assigned to this user.
+     *
+     * @return Collection<int, Message>
+     */
+    public function alertableInbound(int $afterId, int|string|null $userId, int $limit = 20): Collection
+    {
+        $conversations = (new Conversation)->getTable();
+        $messages = (new Message)->getTable();
+
+        return Message::query()
+            ->select($messages.'.*')
+            ->join($conversations, $conversations.'.id', '=', $messages.'.conversation_id')
+            ->where($messages.'.id', '>', $afterId)
+            ->where($messages.'.direction', Direction::Inbound->value)
+            ->whereNull($conversations.'.hidden_at')
+            ->where(fn (Builder $assigned): Builder => $assigned
+                ->whereNull($conversations.'.assigned_to_id')
+                ->when($userId !== null, fn (Builder $mine): Builder => $mine->orWhere($conversations.'.assigned_to_id', $userId)))
+            ->orderByDesc($messages.'.id')
+            ->limit($limit)
+            ->with('conversation')
+            ->get();
+    }
+
+    public function latestInboundId(): int
+    {
+        return (int) Message::query()->where('direction', Direction::Inbound->value)->max('id');
     }
 
     public function totalUnreadConversations(): int

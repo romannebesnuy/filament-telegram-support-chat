@@ -42,7 +42,7 @@ class SupportChatServiceProvider extends PackageServiceProvider
             ->hasConfigFile('support-chat')
             ->hasViews()
             ->hasTranslations()
-            ->hasMigrations(['create_support_chat_tables', 'add_hidden_at_to_support_chat_conversations', 'add_marked_unread_at_to_support_chat_conversations']);
+            ->hasMigrations(['create_support_chat_tables', 'add_hidden_at_to_support_chat_conversations', 'add_marked_unread_at_to_support_chat_conversations', 'add_team_inbox_to_support_chat_tables']);
     }
 
     public function packageRegistered(): void

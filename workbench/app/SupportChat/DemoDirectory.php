@@ -92,7 +92,7 @@ final class DemoDirectory implements BotProvider, CountsParticipants, MessageTra
         return self::BOTS[$botKey] ?? $botKey;
     }
 
-    public function send(string $botKey, string $chatId, string $text): DeliveryResult
+    public function send(string $botKey, string $chatId, string $text, ?string $replyToMessageId = null): DeliveryResult
     {
         return str_contains($text, 'fail') ? DeliveryResult::failed('Bad Request: chat not found') : DeliveryResult::sent((string) random_int(1000, 9999));
     }

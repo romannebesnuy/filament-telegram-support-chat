@@ -1,4 +1,5 @@
 @php
+    use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
     use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
     use RomanNebesnuy\FilamentTelegramSupportChat\Enums\SupportChatRenderHook;
     use RomanNebesnuy\FilamentTelegramSupportChat\Support\RelativeTime;
@@ -11,7 +12,38 @@
     x-data="{
         timer: null,
         filtersOpen: false,
-        menu: { open: false, x: 0, y: 0, id: null, favorite: false, hidden: false, unread: false },
+        menu: { open: false, x: 0, y: 0, id: null, favorite: false, hidden: false, unread: false, mine: false, resolved: false },
+        alertsOn: localStorage.getItem('ftsc-alerts') === '1',
+        async toggleAlerts() {
+            if (! this.alertsOn && 'Notification' in window && Notification.permission === 'default') {
+                await Notification.requestPermission()
+            }
+            this.alertsOn = ! this.alertsOn
+            localStorage.setItem('ftsc-alerts', this.alertsOn ? '1' : '0')
+        },
+        chime() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)()
+                const osc = ctx.createOscillator()
+                const gain = ctx.createGain()
+                osc.frequency.value = 880
+                gain.gain.setValueAtTime(0.08, ctx.currentTime)
+                gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25)
+                osc.connect(gain).connect(ctx.destination)
+                osc.start()
+                osc.stop(ctx.currentTime + 0.25)
+            } catch (e) {}
+        },
+        alert(detail) {
+            if (! this.alertsOn) return
+            const watching = ! document.hidden && $wire.selectedId === detail.conversationId
+            if (watching) return
+            this.chime()
+            if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                const notification = new Notification(detail.title, { body: detail.body, tag: 'ftsc-' + detail.conversationId })
+                notification.onclick = () => { window.focus(); $wire.select(detail.conversationId); notification.close() }
+            }
+        },
         openMenu(event, row) {
             const rect = row.getBoundingClientRect()
             const fromKeyboard = event.clientX === 0 && event.clientY === 0
@@ -23,6 +55,8 @@
                 favorite: row.dataset.ftscFavorite === '1',
                 hidden: row.dataset.ftscHidden === '1',
                 unread: row.dataset.ftscUnread === '1',
+                mine: row.dataset.ftscMine === '1',
+                resolved: row.dataset.ftscResolved === '1',
             }
             this.$nextTick(() => {
                 const panel = this.$refs.menu
@@ -46,6 +80,7 @@
     x-on:resize.window="closeMenu()"
     x-init="timer = setInterval(() => { if (! document.hidden) $wire.poll() }, {{ $pollSeconds * 1000 }})"
     x-on:remove="clearInterval(timer)"
+    x-on:ftsc-alert.window="alert($event.detail)"
 >
     <span
         hidden
@@ -80,6 +115,20 @@
                     <span class="ftsc-filter-count" data-ftsc-filter-count>{{ $activeFilterCount }}</span>
                 @endif
             </button>
+
+            <button
+                type="button"
+                class="ftsc-icon-button ftsc-alerts-toggle"
+                x-on:click="toggleAlerts()"
+                x-bind:class="{ 'is-open': alertsOn }"
+                x-bind:aria-pressed="alertsOn ? 'true' : 'false'"
+                x-bind:title="alertsOn ? @js(__('filament-telegram-support-chat::support-chat.list.alerts_on')) : @js(__('filament-telegram-support-chat::support-chat.list.alerts_off'))"
+                aria-label="{{ __('filament-telegram-support-chat::support-chat.list.alerts') }}"
+                data-ftsc-alerts-toggle
+            >
+                <x-filament::icon icon="heroicon-o-bell-alert" class="ftsc-icon" x-show="alertsOn" />
+                <x-filament::icon icon="heroicon-o-bell-slash" class="ftsc-icon" x-show="! alertsOn" />
+            </button>
         </div>
 
         <div id="ftsc-filter-panel" class="ftsc-filter-panel" x-show="filtersOpen" x-cloak x-transition.opacity.duration.150ms data-ftsc-filter-panel>
@@ -94,6 +143,46 @@
                 <span class="ftsc-filter-label">{{ __('filament-telegram-support-chat::support-chat.list.show_hidden') }}</span>
                 <input type="checkbox" class="ftsc-filter-check" wire:model.live="showHidden" data-ftsc-show-hidden />
             </label>
+
+            <p class="ftsc-filter-group" id="ftsc-filter-status">{{ __('filament-telegram-support-chat::support-chat.list.status_filter') }}</p>
+            <div role="radiogroup" aria-labelledby="ftsc-filter-status">
+                @foreach (['' => ['heroicon-o-inbox-stack', __('filament-telegram-support-chat::support-chat.list.status_any')]] + collect(ConversationStatus::cases())->mapWithKeys(fn (ConversationStatus $case): array => [$case->value => [$case->getIcon(), $case->getLabel()]])->all() as $value => [$icon, $label])
+                    <label class="ftsc-filter-item">
+                        <x-filament::icon :icon="$icon" class="ftsc-icon-sm ftsc-filter-icon" />
+                        <span class="ftsc-filter-label">{{ $label }}</span>
+                        <input type="radio" class="ftsc-filter-check is-radio" name="ftsc-status-filter" value="{{ $value }}" wire:model.live="status" data-ftsc-status-filter="{{ $value }}" />
+                    </label>
+                @endforeach
+            </div>
+
+            <p class="ftsc-filter-group" id="ftsc-filter-assignee">{{ __('filament-telegram-support-chat::support-chat.list.assignee_filter') }}</p>
+            <div role="radiogroup" aria-labelledby="ftsc-filter-assignee">
+                @foreach (['' => ['heroicon-o-users', __('filament-telegram-support-chat::support-chat.list.assignee_any')], 'me' => ['heroicon-o-user', __('filament-telegram-support-chat::support-chat.list.assignee_me')], 'unassigned' => ['heroicon-o-user-minus', __('filament-telegram-support-chat::support-chat.list.assignee_none')]] as $value => [$icon, $label])
+                    <label class="ftsc-filter-item">
+                        <x-filament::icon :icon="$icon" class="ftsc-icon-sm ftsc-filter-icon" />
+                        <span class="ftsc-filter-label">{{ $label }}</span>
+                        <input type="radio" class="ftsc-filter-check is-radio" name="ftsc-assignee-filter" value="{{ $value }}" wire:model.live="assignee" data-ftsc-assignee-filter="{{ $value }}" />
+                    </label>
+                @endforeach
+            </div>
+
+            @if ($tags->isNotEmpty())
+                <p class="ftsc-filter-group" id="ftsc-filter-tags">{{ __('filament-telegram-support-chat::support-chat.list.tag_filter') }}</p>
+                <div role="radiogroup" aria-labelledby="ftsc-filter-tags">
+                    <label class="ftsc-filter-item">
+                        <x-filament::icon icon="heroicon-o-tag" class="ftsc-icon-sm ftsc-filter-icon" />
+                        <span class="ftsc-filter-label">{{ __('filament-telegram-support-chat::support-chat.list.all_tags') }}</span>
+                        <input type="radio" class="ftsc-filter-check is-radio" name="ftsc-tag-filter" value="" wire:model.live="tagId" data-ftsc-tag-filter="" />
+                    </label>
+                    @foreach ($tags as $tag)
+                        <label class="ftsc-filter-item">
+                            <span @class(['ftsc-tag-dot', 'ftsc-filter-icon', 'is-'.$tag->color])></span>
+                            <span class="ftsc-filter-label">{{ $tag->name }}</span>
+                            <input type="radio" class="ftsc-filter-check is-radio" name="ftsc-tag-filter" value="{{ $tag->id }}" wire:model.live="tagId" data-ftsc-tag-filter="{{ $tag->id }}" />
+                        </label>
+                    @endforeach
+                </div>
+            @endif
 
             @if ($botFilterOptions !== [])
                 <p class="ftsc-filter-group" id="ftsc-filter-bots">{{ __('filament-telegram-support-chat::support-chat.list.bot_filter') }}</p>
@@ -157,6 +246,9 @@
                         $isHidden = $conversation->hidden_at !== null;
                         $isMarkedUnread = $conversation->marked_unread_at !== null;
                         $isUnread = $unread > 0 || $isMarkedUnread;
+                        $rowStatus = $conversation->effectiveStatus();
+                        $isMine = $currentUserId !== null && (string) $conversation->assigned_to_id === $currentUserId;
+                        $assigneeName = $conversation->assignee?->getAttribute('name');
                     @endphp
 
                     <li
@@ -166,6 +258,8 @@
                         data-ftsc-favorite="{{ $isFavorite ? '1' : '0' }}"
                         data-ftsc-hidden="{{ $isHidden ? '1' : '0' }}"
                         data-ftsc-unread="{{ $isUnread ? '1' : '0' }}"
+                        data-ftsc-mine="{{ $isMine ? '1' : '0' }}"
+                        data-ftsc-resolved="{{ $rowStatus === ConversationStatus::Resolved ? '1' : '0' }}"
                         x-on:contextmenu.prevent="openMenu($event, $el)"
                     >
                         <button
@@ -211,6 +305,21 @@
                                     @if ($isHidden)
                                         <span class="ftsc-bot-badge ftsc-hidden-badge">{{ __('filament-telegram-support-chat::support-chat.list.hidden') }}</span>
                                     @endif
+                                    @if ($rowStatus !== ConversationStatus::Open)
+                                        <span @class(['ftsc-bot-badge', 'ftsc-status-badge', 'is-'.$rowStatus->value]) data-ftsc-row-status="{{ $rowStatus->value }}">
+                                            <x-filament::icon :icon="$rowStatus->getIcon()" class="ftsc-icon-xs" />
+                                            {{ $rowStatus->getLabel() }}
+                                        </span>
+                                    @endif
+                                    @if (filled($assigneeName))
+                                        <span @class(['ftsc-bot-badge', 'ftsc-assignee-badge', 'is-mine' => $isMine]) title="{{ __('filament-telegram-support-chat::support-chat.thread.assignee') }}" data-ftsc-row-assignee>
+                                            <x-filament::icon icon="heroicon-m-user" class="ftsc-icon-xs" />
+                                            {{ $isMine ? __('filament-telegram-support-chat::support-chat.thread.me') : $assigneeName }}
+                                        </span>
+                                    @endif
+                                    @foreach ($conversation->tags as $tag)
+                                        <span @class(['ftsc-tag', 'is-'.$tag->color])>{{ $tag->name }}</span>
+                                    @endforeach
                                 </span>
                             </span>
                         </button>
@@ -271,6 +380,16 @@
         <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="run('toggleFavorite')" data-ftsc-menu-favorite>
             <x-filament::icon icon="heroicon-o-star" class="ftsc-icon-sm" />
             <span x-text="menu.favorite ? @js(__('filament-telegram-support-chat::support-chat.list.remove_favorite')) : @js(__('filament-telegram-support-chat::support-chat.list.add_favorite'))"></span>
+        </button>
+        <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="run('assignToMe')" data-ftsc-menu-assign>
+            <x-filament::icon icon="heroicon-o-user-plus" class="ftsc-icon-sm" x-show="! menu.mine" />
+            <x-filament::icon icon="heroicon-o-user-minus" class="ftsc-icon-sm" x-show="menu.mine" x-cloak />
+            <span x-text="menu.mine ? @js(__('filament-telegram-support-chat::support-chat.list.unassign_me')) : @js(__('filament-telegram-support-chat::support-chat.thread.assign_to_me'))"></span>
+        </button>
+        <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="run('toggleResolved')" data-ftsc-menu-resolve>
+            <x-filament::icon icon="heroicon-o-check-circle" class="ftsc-icon-sm" x-show="! menu.resolved" />
+            <x-filament::icon icon="heroicon-o-arrow-path" class="ftsc-icon-sm" x-show="menu.resolved" x-cloak />
+            <span x-text="menu.resolved ? @js(__('filament-telegram-support-chat::support-chat.thread.reopen')) : @js(__('filament-telegram-support-chat::support-chat.thread.resolve'))"></span>
         </button>
         <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="run('toggleHidden')" data-ftsc-menu-hide>
             <x-filament::icon icon="heroicon-o-eye-slash" class="ftsc-icon-sm" x-show="! menu.hidden" />

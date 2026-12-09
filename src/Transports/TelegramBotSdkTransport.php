@@ -18,13 +18,19 @@ class TelegramBotSdkTransport implements MessageTransport
 {
     public function __construct(private readonly BotTokenResolver $tokens) {}
 
-    public function send(string $botKey, string $chatId, string $text): DeliveryResult
+    public function send(string $botKey, string $chatId, string $text, ?string $replyToMessageId = null): DeliveryResult
     {
+        $params = [
+            'chat_id' => $chatId,
+            'text' => $text,
+        ];
+
+        if ($replyToMessageId !== null && ctype_digit($replyToMessageId)) {
+            $params['reply_parameters'] = self::replyParameters($replyToMessageId);
+        }
+
         try {
-            $response = $this->api($this->tokens->resolve($botKey))->sendMessage([
-                'chat_id' => $chatId,
-                'text' => $text,
-            ]);
+            $response = $this->api($this->tokens->resolve($botKey))->sendMessage($params);
         } catch (TelegramResponseException $exception) {
             return $this->fromTelegramError($exception);
         } catch (Throwable $exception) {
@@ -34,6 +40,18 @@ class TelegramBotSdkTransport implements MessageTransport
         $messageId = $response->get('message_id');
 
         return DeliveryResult::sent(is_scalar($messageId) ? (string) $messageId : null);
+    }
+
+    /**
+     * Telegram's reply_parameters object, JSON encoded as the Bot API expects
+     * for form posts. A reply to a deleted message is sent as a plain message.
+     */
+    public static function replyParameters(string $replyToMessageId): string
+    {
+        return (string) json_encode([
+            'message_id' => (int) $replyToMessageId,
+            'allow_sending_without_reply' => true,
+        ]);
     }
 
     protected function api(string $token): Api

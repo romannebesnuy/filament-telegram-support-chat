@@ -14,6 +14,7 @@ enum DeliveryStatus: string implements HasColor, HasLabel
     case Sent = 'sent';
     case Failed = 'failed';
     case Blocked = 'blocked';
+    case Internal = 'internal';
 
     public function getLabel(): string
     {
@@ -24,7 +25,7 @@ enum DeliveryStatus: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::Received, self::Sent => 'success',
-            self::Pending => 'gray',
+            self::Pending, self::Internal => 'gray',
             self::Failed, self::Blocked => 'danger',
         };
     }

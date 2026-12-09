@@ -504,6 +504,21 @@ describe('conversation thread', function (): void {
             ->assertSee('Retry');
     });
 
+    it('shows which staff member sent a reply below the group', function (): void {
+        $colleague = $this->makeUser('colleague@example.com');
+        $colleague->forceFill(['name' => 'Maria Colleague'])->save();
+
+        Message::factory()->for($this->conversation)->outbound()->create(['body' => 'first', 'sent_by_id' => $colleague->getKey()]);
+        Message::factory()->for($this->conversation)->outbound()->create(['body' => 'second', 'sent_by_id' => $colleague->getKey()]);
+        Message::factory()->for($this->conversation)->outbound()->create(['body' => 'third', 'sent_by_id' => $this->staff->getKey()]);
+
+        $html = Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeInOrder(['first', 'second', 'Sent by Maria Colleague', 'third', 'Sent by Staff'])
+            ->html();
+
+        expect(substr_count($html, 'Sent by Maria Colleague'))->toBe(1);
+    });
+
     it('retries a failed reply', function (): void {
         $failed = Message::factory()->for($this->conversation)->outbound(DeliveryStatus::Failed)->create();
         $this->transport->willReturn(DeliveryResult::sent('1'));

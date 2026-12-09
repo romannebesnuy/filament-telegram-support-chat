@@ -67,7 +67,7 @@ final class DeliverReply implements ShouldBeUnique, ShouldQueue
         }
 
         $conversation = $message->conversation;
-        $result = $transport->send($conversation->bot_key, $conversation->chat_id, $message->body);
+        $result = $transport->send($conversation->bot_key, $conversation->chat_id, $message->body, $message->replyTo?->telegramMessageId());
 
         match ($result->status) {
             DeliveryStatus::Sent => $this->markSent($message, $result),
@@ -96,7 +96,7 @@ final class DeliverReply implements ShouldBeUnique, ShouldQueue
 
     private function pendingMessage(): ?Message
     {
-        $message = Message::query()->with('conversation')->find($this->messageId);
+        $message = Message::query()->with(['conversation', 'replyTo'])->find($this->messageId);
 
         if (! $message instanceof Message || $message->status !== DeliveryStatus::Pending) {
             return null;
@@ -111,6 +111,7 @@ final class DeliverReply implements ShouldBeUnique, ShouldQueue
             'status' => DeliveryStatus::Sent,
             'sent_at' => now(),
             'external_message_id' => $result->externalId,
+            'telegram_message_id' => $result->externalId !== null && ctype_digit($result->externalId) && strlen($result->externalId) <= 32 ? $result->externalId : null,
             'failure_reason' => null,
         ]);
 

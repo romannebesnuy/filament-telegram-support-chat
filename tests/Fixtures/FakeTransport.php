@@ -9,7 +9,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
 
 final class FakeTransport implements MessageTransport
 {
-    /** @var list<array{botKey: string, chatId: string, text: string}> */
+    /** @var list<array{botKey: string, chatId: string, text: string, replyTo: string|null}> */
     public array $sent = [];
 
     /** @var list<DeliveryResult> */
@@ -22,9 +22,9 @@ final class FakeTransport implements MessageTransport
         return $this;
     }
 
-    public function send(string $botKey, string $chatId, string $text): DeliveryResult
+    public function send(string $botKey, string $chatId, string $text, ?string $replyToMessageId = null): DeliveryResult
     {
-        $this->sent[] = ['botKey' => $botKey, 'chatId' => $chatId, 'text' => $text];
+        $this->sent[] = ['botKey' => $botKey, 'chatId' => $chatId, 'text' => $text, 'replyTo' => $replyToMessageId];
 
         return array_shift($this->results) ?? DeliveryResult::sent((string) count($this->sent));
     }

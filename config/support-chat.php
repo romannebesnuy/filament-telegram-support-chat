@@ -50,6 +50,9 @@ return [
     'tables' => [
         'conversations' => 'support_chat_conversations',
         'messages' => 'support_chat_messages',
+        'tags' => 'support_chat_tags',
+        'conversation_tag' => 'support_chat_conversation_tag',
+        'saved_replies' => 'support_chat_saved_replies',
     ],
 
     /*

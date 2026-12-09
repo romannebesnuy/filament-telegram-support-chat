@@ -36,4 +36,12 @@ class MessageFactory extends Factory
             'sent_at' => $status === DeliveryStatus::Sent ? now() : null,
         ]);
     }
+
+    public function note(): static
+    {
+        return $this->state(fn (): array => [
+            'direction' => Direction::Note,
+            'status' => DeliveryStatus::Internal,
+        ]);
+    }
 }

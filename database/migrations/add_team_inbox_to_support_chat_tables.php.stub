@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Team inbox: replies to messages, internal notes, assignment, status,
+ * snoozing, tags and saved replies.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        $conversations = $this->table('conversations', 'support_chat_conversations');
+        $messages = $this->table('messages', 'support_chat_messages');
+        $tags = $this->table('tags', 'support_chat_tags');
+
+        Schema::table($messages, function (Blueprint $table) use ($messages): void {
+            $table->string('telegram_message_id', 32)->nullable()->after('external_message_id');
+            $table->foreignId('reply_to_id')->nullable()->after('telegram_message_id')->constrained($messages)->nullOnDelete();
+
+            $table->index(['conversation_id', 'telegram_message_id'], 'ftsc_messages_telegram_id_index');
+        });
+
+        Schema::table($conversations, function (Blueprint $table): void {
+            $table->string('status', 16)->default('open')->after('marked_unread_at')->index();
+            $table->timestamp('snoozed_until')->nullable()->after('status');
+            $table->timestamp('resolved_at')->nullable()->after('snoozed_until');
+            $this->userKeyColumn($table, 'assigned_to_id', after: 'resolved_at');
+        });
+
+        Schema::create($tags, function (Blueprint $table): void {
+            $table->id();
+            $table->string('name', 50)->unique('ftsc_tags_name_unique');
+            $table->string('color', 16)->default('gray');
+            $table->timestamps();
+        });
+
+        Schema::create($this->table('conversation_tag', 'support_chat_conversation_tag'), function (Blueprint $table) use ($conversations, $tags): void {
+            $table->foreignId('conversation_id')->constrained($conversations)->cascadeOnDelete();
+            $table->foreignId('tag_id')->constrained($tags)->cascadeOnDelete();
+
+            $table->primary(['conversation_id', 'tag_id'], 'ftsc_conversation_tag_primary');
+        });
+
+        Schema::create($this->table('saved_replies', 'support_chat_saved_replies'), function (Blueprint $table): void {
+            $table->id();
+            $table->string('title', 120);
+            $table->string('shortcut', 32)->nullable()->unique('ftsc_saved_replies_shortcut_unique');
+            $table->text('body');
+            $table->unsignedInteger('sort_order')->default(0);
+            $this->userKeyColumn($table, 'created_by_id');
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists($this->table('saved_replies', 'support_chat_saved_replies'));
+        Schema::dropIfExists($this->table('conversation_tag', 'support_chat_conversation_tag'));
+        Schema::dropIfExists($this->table('tags', 'support_chat_tags'));
+
+        Schema::table($this->table('conversations', 'support_chat_conversations'), function (Blueprint $table): void {
+            $table->dropIndex(['status']);
+            $table->dropIndex(['assigned_to_id']);
+            $table->dropColumn(['status', 'snoozed_until', 'resolved_at', 'assigned_to_id']);
+        });
+
+        Schema::table($this->table('messages', 'support_chat_messages'), function (Blueprint $table): void {
+            $table->dropForeign(['reply_to_id']);
+            $table->dropIndex('ftsc_messages_telegram_id_index');
+            $table->dropColumn(['telegram_message_id', 'reply_to_id']);
+        });
+    }
+
+    private function table(string $key, string $default): string
+    {
+        return (string) config('support-chat.tables.'.$key, $default);
+    }
+
+    /**
+     * Matches the staff user model's key type (int, UUID or ULID).
+     */
+    private function userKeyColumn(Blueprint $table, string $column, ?string $after = null): void
+    {
+        $userModel = config('support-chat.user_model');
+        $keyType = 'int';
+
+        if (is_string($userModel) && is_subclass_of($userModel, Model::class)) {
+            $keyType = (new $userModel)->getKeyType();
+        }
+
+        $definition = $keyType === 'int'
+            ? $table->unsignedBigInteger($column)->nullable()
+            : $table->string($column, 36)->nullable();
+
+        if ($after !== null) {
+            $definition->after($after);
+        }
+
+        $definition->index();
+    }
+};

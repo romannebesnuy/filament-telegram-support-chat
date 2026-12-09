@@ -7,10 +7,14 @@ namespace Workbench\Database\Seeders;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantKey;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
 use RomanNebesnuy\FilamentTelegramSupportChat\Facades\SupportChat;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\SavedReply;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Tag;
 use Workbench\App\Models\User;
 
 class DatabaseSeeder extends Seeder
@@ -45,6 +49,44 @@ class DatabaseSeeder extends Seeder
         $this->thread('4', 'news', [
             [Direction::Inbound, 'Дякую за новини!', $now->subDays(45)],
         ]);
+
+        $this->teamInbox($staff, $now);
+    }
+
+    /**
+     * A second staff member, a note, a reply to a message, tags and saved replies.
+     */
+    private function teamInbox(User $staff, CarbonImmutable $now): void
+    {
+        $colleague = User::query()->firstOrCreate(['email' => 'maria@example.com'], ['name' => 'Maria (staff)', 'password' => bcrypt('password')]);
+
+        $first = Conversation::query()->where('participant_id', '1')->firstOrFail();
+        $question = $first->messages()->where('direction', Direction::Inbound->value)->orderBy('id')->firstOrFail();
+
+        $first->messages()->create([
+            'direction' => Direction::Note,
+            'body' => 'Вона вже була у нас минулого місяця. Можна дати місце в першому ряду.',
+            'status' => DeliveryStatus::Internal,
+            'sent_by_id' => $colleague->getKey(),
+            'created_at' => $now->subMinutes(3),
+            'updated_at' => $now->subMinutes(3),
+        ]);
+
+        /** @var Message $reply */
+        $reply = $first->messages()->where('direction', Direction::Outbound->value)->orderBy('id')->firstOrFail();
+        $reply->forceFill(['reply_to_id' => $question->id])->save();
+
+        $vip = Tag::query()->firstOrCreate(['name' => 'VIP'], ['color' => 'warning']);
+        $events = Tag::query()->firstOrCreate(['name' => 'Події'], ['color' => 'info']);
+        $first->tags()->sync([$vip->id, $events->id]);
+        $first->forceFill(['assigned_to_id' => $staff->getKey()])->save();
+
+        Conversation::query()->where('participant_id', '2')->update(['status' => ConversationStatus::Resolved->value, 'resolved_at' => $now->subHours(20)]);
+        Conversation::query()->where('participant_id', '3')->update(['assigned_to_id' => $colleague->getKey()]);
+
+        SavedReply::query()->firstOrCreate(['shortcut' => 'hours'], ['title' => 'Години роботи', 'body' => 'Вітаю, {first_name}! Ми працюємо з неділі по четвер, 10:00–19:00.']);
+        SavedReply::query()->firstOrCreate(['shortcut' => 'thanks'], ['title' => 'Дякуємо', 'body' => 'Дякуємо, {first_name}! Гарного дня. {staff_name}']);
+        SavedReply::query()->firstOrCreate(['shortcut' => 'register'], ['title' => 'Реєстрація', 'body' => 'Зареєструватися можна тут: https://example.com/events']);
     }
 
     /**

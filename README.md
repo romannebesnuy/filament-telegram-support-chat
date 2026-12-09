@@ -11,6 +11,16 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 - A thread with day separators, grouped messages, delivery status (pending, sent, failed or blocked) and retry for failed replies.
 - One conversation per person and bot. The bot is picked automatically, and staff can switch to another.
 - A **New chat** action: pick a person, then one of their bots. The first 50 people are listed before you type, and the total is shown when your provider can count them.
+- **Team inbox**:
+  - **Saved replies**: a page to prepare shared answers, inserted in the chat by typing `/` or with the bookmark button. `{name}`, `{first_name}` and `{staff_name}` are filled in.
+  - **Internal notes**: staff-only messages in the thread, never sent and not counted as unread.
+  - **Replies to a message**: a reply button on each message and in its right-click menu. Replies are sent as native Telegram replies, and replies people send back are linked to your message.
+  - **Assignment and status**: assign a conversation to a staff member, resolve it, or snooze it for an hour, 3 hours, until tomorrow or next week. A new message from the person reopens it. Filter the list by status, assignee and tag.
+  - **Tags** on conversations, created inline.
+  - **"Is typing"**: shows when another staff member is writing in the same conversation.
+  - **Search in a conversation**: jumps to a match and loads older messages around it.
+  - **Alerts**: a bell turns on a sound and desktop notifications for new messages in conversations that are yours or unassigned.
+- A **Reports** page: messages received and sent, median and average first response time, answered within an hour, resolved, waiting now, a daily chart, and numbers per staff member and per bot.
 - Updates by polling (no websockets needed). Works on mobile, follows dark mode and the panel's colours, and handles right-to-left text.
 - The plugin stores messages in its own tables. Your app connects through three small contracts:
   - `ParticipantProvider`: who staff can chat with.
@@ -41,6 +51,16 @@ $panel->plugin(
 );
 ```
 
+More options:
+
+```php
+FilamentTelegramSupportChatPlugin::make()
+    // Who conversations can be assigned to. Defaults to the first 200 users of the user model.
+    ->assignableUsers(fn () => User::role('support')->orderBy('name')->get())
+    ->savedReplies(false) // hide the Saved replies page
+    ->reports(false);     // hide the Reports page
+```
+
 ### Connect your app
 
 Anything that runs in queue workers is set in `config/support-chat.php`, or bound in a service provider. This is because Filament only builds panels when a request needs them.
@@ -50,7 +70,7 @@ Anything that runs in queue workers is set in `config/support-chat.php`, or boun
 | `Contracts\ParticipantProvider` | Who staff can chat with: search, `find`, `findMany`, returning `ParticipantData` (name, subtitle, admin URL, avatar, and optionally `phone`, `username` and `details`). |
 | `Contracts\CountsParticipants` | Optional. Implement it on your participant provider (`count(): int`) to show how many people staff can start a chat with in the New chat modal. |
 | `Contracts\BotProvider` | A participant's bot chats (`BotChatData`: bot key, label, chat id, blocked flag, last seen), plus bot labels. |
-| `Contracts\MessageTransport` | Sends one plain-text reply and returns `DeliveryResult::sent()`, `::blocked()` or `::failed()`. Defaults to `TelegramBotSdkTransport`, which reads tokens from `support-chat.telegram.bots`. |
+| `Contracts\MessageTransport` | Sends one plain-text reply, optionally as a reply to a Telegram message id, and returns `DeliveryResult::sent($telegramMessageId)`, `::blocked()` or `::failed()`. Defaults to `TelegramBotSdkTransport`, which reads tokens from `support-chat.telegram.bots`. |
 
 ```php
 // config/support-chat.php
@@ -81,13 +101,25 @@ Record what people write to your bot from your webhook handler:
 ```php
 use RomanNebesnuy\FilamentTelegramSupportChat\Facades\SupportChat;
 
-SupportChat::recordInbound($user, 'default', $chatId, $text, externalId: (string) $messageId);
+SupportChat::recordInbound(
+    $user, 'default', $chatId, $text,
+    externalId: (string) $messageId,
+    // Optional, for replies in both directions:
+    telegramMessageId: (string) $message['message_id'],
+    replyToTelegramMessageId: isset($message['reply_to_message']) ? (string) $message['reply_to_message']['message_id'] : null,
+);
 
 // Keep your bot's automatic replies quiet while staff are talking to this person:
 if (SupportChat::isConversationActive($user, 'default', hours: 24)) {
     return;
 }
 ```
+
+### Upgrading to 0.2
+
+- Publish and run the new migration (`add_team_inbox_to_support_chat_tables`).
+- Custom transports: `MessageTransport::send()` takes a fourth argument, `?string $replyToMessageId = null`. Return the Telegram message id from `DeliveryResult::sent()` so people's replies can be linked.
+- Run `php artisan filament:assets` for the new styles.
 
 ### Events
 

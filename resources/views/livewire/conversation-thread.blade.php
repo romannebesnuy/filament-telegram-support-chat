@@ -21,6 +21,68 @@
         nearBottom: true,
         newCount: 0,
         sound: @js($sound),
+        menu: { open: false, x: 0, y: 0, id: null, canReply: false },
+        searchOpen: false,
+        searchQuery: '',
+        searchResults: [],
+        searchBusy: false,
+        searchDone: false,
+        openMessageMenu(event, row) {
+            const fromKeyboard = event.clientX === 0 && event.clientY === 0
+            const rect = row.getBoundingClientRect()
+            this.menu = {
+                open: true,
+                x: fromKeyboard ? rect.left + 24 : event.clientX,
+                y: fromKeyboard ? rect.top + 12 : event.clientY,
+                id: Number(row.dataset.ftscMessage),
+                canReply: row.dataset.ftscCanReply === '1',
+            }
+            this.$nextTick(() => {
+                const panel = this.$refs.messageMenu
+                const { width, height } = panel.getBoundingClientRect()
+                this.menu.x = Math.min(this.menu.x, window.innerWidth - width - 8)
+                this.menu.y = Math.min(this.menu.y, window.innerHeight - height - 8)
+                panel.querySelector('button')?.focus()
+            })
+        },
+        closeMessageMenu() {
+            this.menu.open = false
+        },
+        menuReply() {
+            const id = this.menu.id
+            this.closeMessageMenu()
+            $wire.replyTo(id)
+        },
+        menuCopy() {
+            const node = this.$el.querySelector(`[data-ftsc-message='${this.menu.id}'] [data-ftsc-text]`)
+            this.closeMessageMenu()
+            if (node) navigator.clipboard?.writeText(node.innerText)
+        },
+        highlight(id) {
+            const node = this.$el.querySelector(`[data-ftsc-message='${id}']`)
+            if (! node) return false
+            node.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+            node.classList.remove('is-highlighted')
+            void node.offsetWidth
+            node.classList.add('is-highlighted')
+            setTimeout(() => node.classList.remove('is-highlighted'), 2000)
+            return true
+        },
+        jumpToMessage(id) {
+            if (! this.highlight(id)) $wire.jumpTo(id)
+        },
+        async runSearch() {
+            const query = this.searchQuery.trim()
+            if (query.length < 2) { this.searchResults = []; this.searchDone = false; return }
+            this.searchBusy = true
+            this.searchResults = await $wire.searchMessages(query)
+            this.searchBusy = false
+            this.searchDone = true
+        },
+        toggleSearch() {
+            this.searchOpen = ! this.searchOpen
+            if (this.searchOpen) this.$nextTick(() => this.$refs.searchInput?.focus())
+        },
         scroller() { return this.$refs.scroller },
         isNearBottom() {
             const el = this.scroller()
@@ -82,6 +144,9 @@
         })
     "
     x-on:ftsc-sent.window="afterRender(() => toBottom(true))"
+    x-on:ftsc-scroll-to-message.window="afterRender(() => highlight($event.detail.messageId))"
+    x-on:keydown.escape.window="closeMessageMenu()"
+    x-on:resize.window="closeMessageMenu()"
 >
     <header class="ftsc-thread-header">
         <button type="button" class="ftsc-back" wire:click="$parent.closeConversation()" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.back') }}">
@@ -251,7 +316,35 @@
         </div>
     </header>
 
-    <div class="ftsc-messages" x-ref="scroller" x-on:scroll.throttle.150ms="nearBottom = isNearBottom(); if (nearBottom) newCount = 0">
+    @include('filament-telegram-support-chat::livewire.partials.thread-toolbar')
+
+    <div class="ftsc-search-panel" x-show="searchOpen" x-cloak data-ftsc-search-panel>
+        <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass" class="ftsc-search">
+            <x-filament::input
+                type="search"
+                x-ref="searchInput"
+                x-model="searchQuery"
+                x-on:input.debounce.350ms="runSearch()"
+                x-on:keydown.escape.stop="searchOpen = false"
+                :placeholder="__('filament-telegram-support-chat::support-chat.thread.search_placeholder')"
+                autocomplete="off"
+                data-ftsc-search-input
+            />
+        </x-filament::input.wrapper>
+        <ul class="ftsc-search-results" role="list" x-show="searchResults.length > 0">
+            <template x-for="result in searchResults" :key="result.id">
+                <li>
+                    <button type="button" class="ftsc-search-result" x-on:click="jumpToMessage(result.id)">
+                        <span class="ftsc-search-result-text" dir="auto" x-text="result.preview"></span>
+                        <span class="ftsc-row-time" x-text="result.at"></span>
+                    </button>
+                </li>
+            </template>
+        </ul>
+        <p class="ftsc-empty-text" x-show="searchDone && ! searchBusy && searchResults.length === 0" x-cloak>{{ __('filament-telegram-support-chat::support-chat.thread.search_empty') }}</p>
+    </div>
+
+    <div class="ftsc-messages" x-ref="scroller" x-on:scroll.throttle.150ms="closeMessageMenu(); nearBottom = isNearBottom(); if (nearBottom) newCount = 0">
         @if ($hasOlder)
             <div class="ftsc-load-older">
                 <button type="button" x-on:click="loadOlder()" wire:loading.attr="disabled" wire:target="loadOlder">
@@ -270,6 +363,7 @@
                     :message="$item['message']"
                     :first-in-group="$item['firstInGroup']"
                     :last-in-group="$item['lastInGroup']"
+                    :participant-name="$participant?->name"
                     wire:key="{{ $item['key'] }}-{{ $item['message']->status->value }}"
                 />
             @endif
@@ -292,53 +386,39 @@
         <span class="ftsc-sr-only">{{ __('filament-telegram-support-chat::support-chat.thread.jump_to_latest') }}</span>
     </button>
 
+    <div
+        x-ref="messageMenu"
+        x-show="menu.open"
+        x-cloak
+        x-transition.opacity.duration.100ms
+        x-on:click.outside="closeMessageMenu()"
+        x-on:contextmenu.prevent="closeMessageMenu()"
+        x-bind:style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+        class="ftsc-context-menu"
+        role="menu"
+        data-ftsc-message-menu
+        wire:ignore
+    >
+        <button type="button" role="menuitem" class="ftsc-context-item" x-show="menu.canReply" x-on:click="menuReply()" data-ftsc-menu-reply>
+            <x-filament::icon icon="heroicon-o-arrow-uturn-left" class="ftsc-icon-sm" />
+            <span>{{ __('filament-telegram-support-chat::support-chat.thread.reply') }}</span>
+        </button>
+        <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="menuCopy()" data-ftsc-menu-copy>
+            <x-filament::icon icon="heroicon-o-clipboard-document" class="ftsc-icon-sm" />
+            <span>{{ __('filament-telegram-support-chat::support-chat.thread.copy_text') }}</span>
+        </button>
+    </div>
+
+    @if ($typingNames !== [])
+        <div class="ftsc-typing" role="status" data-ftsc-typing>
+            <span class="ftsc-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            {{ trans_choice('filament-telegram-support-chat::support-chat.thread.typing', count($typingNames), ['names' => implode(', ', $typingNames)]) }}
+        </div>
+    @endif
+
     {{ FilamentView::renderHook(SupportChatRenderHook::ComposerBefore, scopes: ['conversation' => $conversation]) }}
 
-    <form class="ftsc-composer" wire:submit="send" x-data="{ length: 0 }" x-on:ftsc-sent.window="length = 0; $refs.composer && ($refs.composer.style.height = 'auto')">
-        @if ($isBlocked)
-            <p class="ftsc-composer-blocked">{{ __('filament-telegram-support-chat::support-chat.thread.blocked_notice') }}</p>
-        @else
-            <div class="ftsc-composer-row">
-                <textarea
-                    x-ref="composer"
-                    wire:model="body"
-                    rows="1"
-                    maxlength="{{ $maxLength }}"
-                    dir="auto"
-                    data-gramm="false"
-                    data-gramm_editor="false"
-                    data-enable-grammarly="false"
-                    placeholder="{{ __('filament-telegram-support-chat::support-chat.thread.placeholder') }}"
-                    aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.placeholder') }}"
-                    x-init="$el.style.height = 'auto'"
-                    x-on:input="length = $el.value.length; $el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px'"
-                    x-on:keydown.enter="
-                        if ($event.shiftKey || $event.isComposing || $event.keyCode === 229) return
-                        $event.preventDefault()
-                        if ($el.value.trim() === '') return
-                        $wire.send().then(() => { length = 0; $el.style.height = 'auto'; $el.focus() })
-                    "
-                ></textarea>
-
-                <x-filament::icon-button
-                    type="submit"
-                    icon="heroicon-m-paper-airplane"
-                    size="lg"
-                    :label="__('filament-telegram-support-chat::support-chat.thread.send')"
-                    x-on:mousedown.prevent
-                    x-bind:disabled="length === 0"
-                    wire:loading.attr="disabled"
-                    wire:target="send"
-                />
-            </div>
-            <div class="ftsc-composer-meta">
-                @error('body')
-                    <span class="ftsc-error" role="alert">{{ $message }}</span>
-                @enderror
-                <span class="ftsc-counter" x-bind:class="{ 'is-near-limit': length > {{ $maxLength - 200 }} }" x-show="length > 0" x-text="length + ' / {{ $maxLength }}'"></span>
-            </div>
-        @endif
-    </form>
+    @include('filament-telegram-support-chat::livewire.partials.composer')
 
     {{ FilamentView::renderHook(SupportChatRenderHook::ComposerAfter, scopes: ['conversation' => $conversation]) }}
 </div>

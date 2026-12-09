@@ -6,12 +6,16 @@ namespace RomanNebesnuy\FilamentTelegramSupportChat\Models;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Override;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantKey;
 use RomanNebesnuy\FilamentTelegramSupportChat\Database\Factories\ConversationFactory;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
 
 /**
@@ -33,6 +37,12 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
  * @property CarbonImmutable|null $pinned_at
  * @property CarbonImmutable|null $hidden_at
  * @property CarbonImmutable|null $marked_unread_at
+ * @property ConversationStatus $status
+ * @property CarbonImmutable|null $snoozed_until
+ * @property CarbonImmutable|null $resolved_at
+ * @property int|string|null $assigned_to_id
+ * @property-read Model|null $assignee
+ * @property-read Collection<int, Tag> $tags
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property int|null $unread_count
@@ -46,6 +56,11 @@ class Conversation extends Model
 
     protected $guarded = [];
 
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'status' => 'open',
+    ];
+
     #[Override]
     public function getTable(): string
     {
@@ -56,6 +71,72 @@ class Conversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);
+    }
+
+    /** @return BelongsTo<Model, $this> */
+    public function assignee(): BelongsTo
+    {
+        /** @var class-string<Model> $userModel */
+        $userModel = config('support-chat.user_model');
+
+        return $this->belongsTo($userModel, 'assigned_to_id');
+    }
+
+    /** @return BelongsToMany<Tag, $this> */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, (string) config('support-chat.tables.conversation_tag', 'support_chat_conversation_tag'))
+            ->orderBy('name');
+    }
+
+    /**
+     * Snoozed until a moment that has not come yet. A snooze that has run
+     * out counts as open, without a job to flip it back.
+     */
+    public function isSnoozed(): bool
+    {
+        return $this->status === ConversationStatus::Snoozed
+            && $this->snoozed_until !== null
+            && $this->snoozed_until->isFuture();
+    }
+
+    public function effectiveStatus(): ConversationStatus
+    {
+        if ($this->status === ConversationStatus::Snoozed && ! $this->isSnoozed()) {
+            return ConversationStatus::Open;
+        }
+
+        return $this->status;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeWhereEffectiveStatus(Builder $query, ConversationStatus $status): Builder
+    {
+        $now = CarbonImmutable::now();
+
+        return match ($status) {
+            ConversationStatus::Resolved => $query->where('status', ConversationStatus::Resolved->value),
+            ConversationStatus::Snoozed => $query->where('status', ConversationStatus::Snoozed->value)->where('snoozed_until', '>', $now),
+            ConversationStatus::Open => $query->where(fn (Builder $open): Builder => $open
+                ->where('status', ConversationStatus::Open->value)
+                ->orWhere(fn (Builder $expired): Builder => $expired
+                    ->where('status', ConversationStatus::Snoozed->value)
+                    ->where(fn (Builder $until): Builder => $until->whereNull('snoozed_until')->orWhere('snoozed_until', '<=', $now)))),
+        };
+    }
+
+    /**
+     * Everything except conversations that are snoozed right now.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeWhereNotSnoozed(Builder $query): Builder
+    {
+        return $query->whereNot(fn (Builder $snoozed): Builder => $this->scopeWhereEffectiveStatus($snoozed, ConversationStatus::Snoozed));
     }
 
     public function participantKey(): ParticipantKey
@@ -130,6 +211,9 @@ class Conversation extends Model
             'pinned_at' => 'immutable_datetime',
             'hidden_at' => 'immutable_datetime',
             'marked_unread_at' => 'immutable_datetime',
+            'status' => ConversationStatus::class,
+            'snoozed_until' => 'immutable_datetime',
+            'resolved_at' => 'immutable_datetime',
         ];
     }
 }

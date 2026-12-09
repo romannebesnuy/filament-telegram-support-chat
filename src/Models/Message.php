@@ -21,12 +21,15 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
  * @property DeliveryStatus $status
  * @property string|null $failure_reason
  * @property string|null $external_message_id
+ * @property string|null $telegram_message_id
+ * @property int|null $reply_to_id
  * @property int|string|null $sent_by_id
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Conversation $conversation
  * @property-read Model|null $sender
+ * @property-read Message|null $replyTo
  */
 class Message extends Model
 {
@@ -56,9 +59,40 @@ class Message extends Model
         return $this->belongsTo($userModel, 'sent_by_id');
     }
 
+    /** @return BelongsTo<self, $this> */
+    public function replyTo(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reply_to_id');
+    }
+
     public function isInbound(): bool
     {
         return $this->direction === Direction::Inbound;
+    }
+
+    public function isOutbound(): bool
+    {
+        return $this->direction === Direction::Outbound;
+    }
+
+    public function isNote(): bool
+    {
+        return $this->direction === Direction::Note;
+    }
+
+    /**
+     * The id Telegram gave this message in the chat, for native replies.
+     * Older sent replies only have it as their external id.
+     */
+    public function telegramMessageId(): ?string
+    {
+        if ($this->telegram_message_id !== null && $this->telegram_message_id !== '') {
+            return $this->telegram_message_id;
+        }
+
+        $externalId = (string) $this->external_message_id;
+
+        return $this->isOutbound() && ctype_digit($externalId) ? $externalId : null;
     }
 
     protected static function newFactory(): MessageFactory

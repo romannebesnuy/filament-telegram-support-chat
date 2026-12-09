@@ -4,23 +4,32 @@ declare(strict_types=1);
 
 namespace RomanNebesnuy\FilamentTelegramSupportChat\Livewire;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AddNote;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AssignConversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationRead;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\OpenConversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\RetryReply;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SendReply;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationStatus;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationTags;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\BotChatData;
+use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
 use RomanNebesnuy\FilamentTelegramSupportChat\FilamentTelegramSupportChatPlugin;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\SavedReply;
+use RomanNebesnuy\FilamentTelegramSupportChat\Models\Tag;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\ThreadItems;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\TypingPresence;
 
 /**
  * Right pane: one conversation's messages, the composer and delivery status.
@@ -28,6 +37,14 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Support\ThreadItems;
 class ConversationThread extends Component
 {
     public const int PAGE_SIZE = 50;
+
+    public const int SEARCH_LIMIT = 50;
+
+    /** Messages shown above a search result for context. */
+    public const int JUMP_CONTEXT = 10;
+
+    /** @var list<string> */
+    public const array SNOOZE_PRESETS = ['1h', '3h', 'tomorrow', 'next_week'];
 
     #[Locked]
     public int $conversationId;
@@ -50,6 +67,15 @@ class ConversationThread extends Component
 
     public string $body = '';
 
+    /** 'reply' sends to the participant; 'note' stays with staff. */
+    public string $mode = 'reply';
+
+    public ?int $replyToId = null;
+
+    /** Conversation state and who is typing, to re-render on change. */
+    #[Locked]
+    public string $stateSignature = '';
+
     public function mount(int $conversationId): void
     {
         $this->authorizeAccess();
@@ -62,6 +88,7 @@ class ConversationThread extends Component
         $this->oldestLoadedId = (int) ($recentIds->min() ?? 0);
         $this->lastSeenId = (int) ($recentIds->max() ?? 0);
         $this->pendingIds = $this->pendingMessageIds();
+        $this->stateSignature = $this->stateSignature($conversation);
     }
 
     /**
@@ -81,7 +108,11 @@ class ConversationThread extends Component
             ->where('status', '!=', DeliveryStatus::Pending->value)
             ->exists();
 
-        if ($newMessages->isEmpty() && ! $statusChanged) {
+        $signature = $this->stateSignature($conversation);
+        $stateChanged = $signature !== $this->stateSignature;
+        $this->stateSignature = $signature;
+
+        if ($newMessages->isEmpty() && ! $statusChanged && ! $stateChanged) {
             $this->skipRender();
 
             return;
@@ -136,9 +167,12 @@ class ConversationThread extends Component
     {
         $this->authorizeAccess();
         $this->resetErrorBag('body');
+        $conversation = $this->conversation();
 
         try {
-            $message = resolve(SendReply::class)->handle($this->conversation(), $this->body, auth()->user());
+            $message = $this->mode === 'note'
+                ? resolve(AddNote::class)->handle($conversation, $this->body, auth()->user())
+                : resolve(SendReply::class)->handle($conversation, $this->body, auth()->user(), replyTo: $this->replyTarget($conversation));
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
                 foreach ($messages as $error) {
@@ -150,6 +184,8 @@ class ConversationThread extends Component
         }
 
         $this->body = '';
+        $this->replyToId = null;
+        $this->stopTyping();
         $this->lastSeenId = max($this->lastSeenId, $message->id);
         $this->oldestLoadedId = $this->oldestLoadedId === 0 ? $message->id : $this->oldestLoadedId;
         $this->pendingIds = $this->pendingMessageIds();
@@ -167,6 +203,176 @@ class ConversationThread extends Component
         if ($message instanceof Message && resolve(RetryReply::class)->handle($message)) {
             $this->pendingIds = $this->pendingMessageIds();
         }
+    }
+
+    public function setMode(string $mode): void
+    {
+        $this->authorizeAccess();
+        $this->mode = $mode === 'note' ? 'note' : 'reply';
+
+        if ($this->mode === 'note') {
+            $this->replyToId = null;
+        }
+    }
+
+    public function replyTo(int $messageId): void
+    {
+        $this->authorizeAccess();
+        $target = $this->conversation()->messages()->whereKey($messageId)->first();
+
+        if ($target instanceof Message && ! $target->isNote()) {
+            $this->replyToId = $target->id;
+            $this->mode = 'reply';
+            $this->dispatch('ftsc-focus-composer');
+        }
+    }
+
+    public function cancelReply(): void
+    {
+        $this->replyToId = null;
+    }
+
+    /**
+     * Heartbeat from the composer while this staff member types.
+     */
+    public function typing(): void
+    {
+        $this->authorizeAccess();
+        $this->skipRender();
+        $user = auth()->user();
+
+        if ($user !== null && $this->mode === 'reply') {
+            $name = data_get($user, 'name');
+            TypingPresence::touch($this->conversationId, $user->getAuthIdentifier(), is_string($name) ? $name : '');
+        }
+    }
+
+    protected function stopTyping(): void
+    {
+        $user = auth()->user();
+
+        if ($user !== null) {
+            TypingPresence::stop($this->conversationId, $user->getAuthIdentifier());
+        }
+    }
+
+    /**
+     * Messages in this conversation containing the text, newest first.
+     *
+     * @return list<array{id: int, preview: string, at: string, direction: string}>
+     */
+    public function searchMessages(string $query): array
+    {
+        $this->authorizeAccess();
+        $this->skipRender();
+        $query = trim($query);
+
+        if (mb_strlen($query) < 2) {
+            return [];
+        }
+
+        return array_values($this->conversation()->messages()
+            ->where('body', 'like', '%'.addcslashes(mb_substr($query, 0, 100), '%_\\').'%')
+            ->latest('id')
+            ->limit(self::SEARCH_LIMIT)
+            ->get(['id', 'body', 'direction', 'created_at'])
+            ->map(fn (Message $message): array => [
+                'id' => $message->id,
+                'preview' => self::snippet($message->body, $query),
+                'at' => $message->created_at->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'),
+                'direction' => $message->direction->value,
+            ])
+            ->all());
+    }
+
+    /**
+     * Loads history back to a message so the browser can scroll to it.
+     */
+    public function jumpTo(int $messageId): void
+    {
+        $this->authorizeAccess();
+        $conversation = $this->conversation();
+
+        if (! $conversation->messages()->whereKey($messageId)->exists()) {
+            $this->skipRender();
+
+            return;
+        }
+
+        if ($this->oldestLoadedId === 0 || $messageId < $this->oldestLoadedId) {
+            $contextId = $conversation->messages()
+                ->where('id', '<', $messageId)
+                ->latest('id')
+                ->skip(self::JUMP_CONTEXT - 1)
+                ->value('id');
+
+            $this->oldestLoadedId = is_numeric($contextId) ? (int) $contextId : (int) $conversation->messages()->min('id');
+        }
+
+        $this->dispatch('ftsc-scroll-to-message', messageId: $messageId);
+    }
+
+    public function assign(?string $userId): void
+    {
+        $this->authorizeAccess();
+        $userId = $userId === null || $userId === '' ? null : $userId;
+
+        if ($userId !== null && ! array_key_exists($userId, FilamentTelegramSupportChatPlugin::get()->getAssignableUsers())) {
+            return;
+        }
+
+        resolve(AssignConversation::class)->handle($this->conversation(), $userId);
+        $this->dispatch('ftsc-conversation-updated');
+    }
+
+    public function assignToMe(): void
+    {
+        $user = auth()->user();
+        $this->assign($user === null ? null : (string) $user->getAuthIdentifier());
+    }
+
+    public function setStatus(string $status, ?string $snooze = null): void
+    {
+        $this->authorizeAccess();
+        $status = ConversationStatus::tryFrom($status);
+
+        if ($status === null) {
+            return;
+        }
+
+        $until = $status === ConversationStatus::Snoozed ? self::snoozeUntil((string) $snooze) : null;
+
+        if ($status === ConversationStatus::Snoozed && $until === null) {
+            return;
+        }
+
+        resolve(SetConversationStatus::class)->handle($this->conversation(), $status, $until);
+        $this->dispatch('ftsc-conversation-updated');
+    }
+
+    /**
+     * @param  list<int|string>  $tags  tag ids, or names for new tags
+     */
+    public function setTags(array $tags): void
+    {
+        $this->authorizeAccess();
+        $tags = array_values(array_filter($tags, fn (int|string $tag): bool => is_int($tag) || trim($tag) !== ''));
+
+        resolve(SetConversationTags::class)->handle($this->conversation(), array_slice($tags, 0, 20));
+        $this->dispatch('ftsc-conversation-updated');
+    }
+
+    public static function snoozeUntil(string $preset, ?CarbonImmutable $now = null): ?CarbonImmutable
+    {
+        $now ??= CarbonImmutable::now((string) config('app.timezone', 'UTC'));
+
+        return match ($preset) {
+            '1h' => $now->addHour(),
+            '3h' => $now->addHours(3),
+            'tomorrow' => $now->addDay()->setTime(9, 0),
+            'next_week' => $now->next(CarbonImmutable::MONDAY)->setTime(9, 0),
+            default => null,
+        };
     }
 
     public function switchBot(string $botKey): void
@@ -221,7 +427,7 @@ class ConversationThread extends Component
         $currentChat = collect($chats)->first(fn (BotChatData $chat): bool => $chat->botKey === $conversation->bot_key);
 
         $messages = $conversation->messages()
-            ->with('sender')
+            ->with(['sender', 'replyTo.sender'])
             ->where('id', '>=', $this->oldestLoadedId)
             ->where('id', '<=', max($this->lastSeenId, $this->oldestLoadedId))
             ->orderBy('id')
@@ -241,7 +447,74 @@ class ConversationThread extends Component
             'maxLength' => SendReply::MAX_LENGTH,
             'pollSeconds' => FilamentTelegramSupportChatPlugin::get()->getThreadPollSeconds(),
             'sound' => FilamentTelegramSupportChatPlugin::get()->hasSound(),
+            'replyTarget' => $this->replyToId === null ? null : $conversation->messages()->with('sender')->find($this->replyToId),
+            'savedReplies' => $this->savedReplies($participant?->name),
+            'typingNames' => TypingPresence::others($conversation->id, auth()->user()?->getAuthIdentifier()),
+            'assignableUsers' => FilamentTelegramSupportChatPlugin::get()->getAssignableUsers(),
+            'allTags' => Tag::query()->orderBy('name')->get(['id', 'name', 'color']),
+            'conversationTags' => $conversation->tags()->get(['id', 'name', 'color']),
+            'effectiveStatus' => $conversation->effectiveStatus(),
+            'snoozePresets' => self::SNOOZE_PRESETS,
         ]);
+    }
+
+    /**
+     * Saved replies with placeholders filled for this conversation.
+     *
+     * @return list<array{id: int, title: string, shortcut: string, body: string}>
+     */
+    protected function savedReplies(?string $participantName): array
+    {
+        if (! FilamentTelegramSupportChatPlugin::get()->hasSavedReplies()) {
+            return [];
+        }
+
+        $staffName = data_get(auth()->user(), 'name');
+
+        return array_values(SavedReply::query()
+            ->orderBy('sort_order')
+            ->orderBy('title')
+            ->limit(300)
+            ->get()
+            ->map(fn (SavedReply $reply): array => [
+                'id' => $reply->id,
+                'title' => $reply->title,
+                'shortcut' => (string) $reply->shortcut,
+                'body' => $reply->renderFor($participantName, is_string($staffName) ? $staffName : null),
+            ])
+            ->all());
+    }
+
+    protected function replyTarget(Conversation $conversation): ?Message
+    {
+        if ($this->replyToId === null) {
+            return null;
+        }
+
+        $target = $conversation->messages()->find($this->replyToId);
+
+        return $target instanceof Message ? $target : null;
+    }
+
+    protected function stateSignature(Conversation $conversation): string
+    {
+        return implode('|', [
+            $conversation->updated_at?->getTimestamp(),
+            implode(',', TypingPresence::others($conversation->id, auth()->user()?->getAuthIdentifier())),
+        ]);
+    }
+
+    /**
+     * A short excerpt around the first match.
+     */
+    protected static function snippet(string $body, string $query): string
+    {
+        $body = trim((string) preg_replace('/\s+/u', ' ', $body));
+        $position = mb_stripos($body, $query);
+        $start = $position === false ? 0 : max(0, $position - 40);
+        $excerpt = mb_substr($body, $start, 140);
+
+        return ($start > 0 ? '…' : '').$excerpt.(mb_strlen($body) > $start + 140 ? '…' : '');
     }
 
     protected function conversation(): Conversation
