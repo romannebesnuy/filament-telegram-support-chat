@@ -198,7 +198,10 @@ class ConversationThread extends Component
             ->orderBy('id')
             ->get();
 
-        return view('filament-telegram-support-chat::livewire.conversation-thread', [
+        /** @var view-string $view */
+        $view = 'filament-telegram-support-chat::livewire.conversation-thread';
+
+        return view($view, [
             'conversation' => $conversation,
             'participant' => $participant,
             'chats' => array_values(array_filter($chats, fn (BotChatData $chat): bool => ! $chat->isBlocked || $chat->botKey === $conversation->bot_key)),

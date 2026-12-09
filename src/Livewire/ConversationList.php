@@ -125,7 +125,10 @@ class ConversationList extends Component
             $botLabels[$botKey] = $bots->label($botKey);
         }
 
-        return view('filament-telegram-support-chat::livewire.conversation-list', [
+        /** @var view-string $view */
+        $view = 'filament-telegram-support-chat::livewire.conversation-list';
+
+        return view($view, [
             'sections' => [
                 'active' => ['conversations' => $active, 'hasMore' => $hasMoreActive],
                 'previous' => ['conversations' => $previous, 'hasMore' => $hasMorePrevious],
