@@ -92,18 +92,21 @@
         </div>
 
         <div class="ftsc-thread-actions">
-            @if (count($chats) > 1)
-                <label class="ftsc-sr-only" for="ftsc-bot-{{ $conversation->id }}">{{ __('filament-telegram-support-chat::support-chat.thread.bot') }}</label>
-                <x-filament::input.wrapper class="ftsc-bot-switch">
-                    <x-filament::input.select id="ftsc-bot-{{ $conversation->id }}" x-on:change="$wire.switchBot($event.target.value)">
-                        @foreach ($chats as $chat)
-                            <option value="{{ $chat->botKey }}" @selected($chat->botKey === $conversation->bot_key)>{{ $chat->botLabel }}</option>
+            <div class="ftsc-bot-picker">
+                <label class="ftsc-bot-picker-label" for="ftsc-bot-{{ $conversation->id }}">{{ __('filament-telegram-support-chat::support-chat.thread.send_via') }}</label>
+                <x-filament::input.wrapper class="ftsc-bot-switch" prefix-icon="heroicon-m-paper-airplane">
+                    <x-filament::input.select
+                        id="ftsc-bot-{{ $conversation->id }}"
+                        data-ftsc-bot-select
+                        title="{{ count($botOptions) > 1 ? __('filament-telegram-support-chat::support-chat.thread.switch_bot') : __('filament-telegram-support-chat::support-chat.thread.only_bot') }}"
+                        x-on:change="$wire.switchBot($event.target.value)"
+                    >
+                        @foreach ($botOptions as $option)
+                            <option value="{{ $option['key'] }}" @selected($option['key'] === $conversation->bot_key) @disabled($option['disabled'])>{{ $option['label'] }}</option>
                         @endforeach
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
-            @else
-                <span class="ftsc-bot-badge">{{ $botLabel }}</span>
-            @endif
+            </div>
 
             @if ($isBlocked)
                 <x-filament::badge color="danger" icon="heroicon-m-no-symbol">{{ __('filament-telegram-support-chat::support-chat.thread.blocked') }}</x-filament::badge>

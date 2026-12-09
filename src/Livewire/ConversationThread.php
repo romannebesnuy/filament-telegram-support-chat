@@ -175,13 +175,42 @@ class ConversationThread extends Component
         $conversation = $this->conversation();
 
         foreach (resolve(BotProvider::class)->chatsFor($conversation->participantKey()) as $chat) {
-            if ($chat->botKey === $botKey && $chat->botKey !== $conversation->bot_key) {
+            if ($chat->botKey === $botKey && $chat->botKey !== $conversation->bot_key && ! $chat->isBlocked) {
                 $target = resolve(OpenConversation::class)->handle($conversation->participantKey(), $chat->botKey, $chat->chatId);
                 $this->dispatch('ftsc-open-conversation', conversationId: $target->id);
 
                 return;
             }
         }
+    }
+
+    /**
+     * Every bot the participant can be reached through, the current one
+     * included even when the provider no longer lists it. Blocked bots stay
+     * visible but cannot be picked.
+     *
+     * @param  list<BotChatData>  $chats
+     * @return list<array{key: string, label: string, disabled: bool}>
+     */
+    private function botOptions(array $chats, ?BotChatData $currentChat, string $currentBotKey): array
+    {
+        $options = array_map(fn (BotChatData $chat): array => [
+            'key' => $chat->botKey,
+            'label' => $chat->isBlocked
+                ? __('filament-telegram-support-chat::support-chat.thread.bot_blocked', ['bot' => $chat->botLabel])
+                : $chat->botLabel,
+            'disabled' => $chat->isBlocked && $chat->botKey !== $currentBotKey,
+        ], $chats);
+
+        if (! $currentChat instanceof BotChatData) {
+            array_unshift($options, [
+                'key' => $currentBotKey,
+                'label' => resolve(BotProvider::class)->label($currentBotKey),
+                'disabled' => false,
+            ]);
+        }
+
+        return $options;
     }
 
     public function render(): View
@@ -204,8 +233,7 @@ class ConversationThread extends Component
         return view($view, [
             'conversation' => $conversation,
             'participant' => $participant,
-            'chats' => array_values(array_filter($chats, fn (BotChatData $chat): bool => ! $chat->isBlocked || $chat->botKey === $conversation->bot_key)),
-            'botLabel' => $currentChat instanceof BotChatData ? $currentChat->botLabel : resolve(BotProvider::class)->label($conversation->bot_key),
+            'botOptions' => $this->botOptions($chats, $currentChat, $conversation->bot_key),
             'isBlocked' => ! $currentChat instanceof BotChatData || $currentChat->isBlocked,
             'items' => ThreadItems::build($messages, $this->unreadAfterId),
             'hasOlder' => $this->oldestLoadedId > 0 && $conversation->messages()->where('id', '<', $this->oldestLoadedId)->exists(),

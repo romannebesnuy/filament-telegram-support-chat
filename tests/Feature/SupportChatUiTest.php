@@ -262,6 +262,24 @@ describe('conversation thread', function (): void {
             ->assertDontSee('Load older messages');
     });
 
+    it('shows a bot select even when the participant uses one bot', function (): void {
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtml('data-ftsc-bot-select')
+            ->assertSee('Send via')
+            ->assertSee('News bot');
+    });
+
+    it('lists a blocked bot as disabled and refuses to switch to it', function (): void {
+        $this->bots->addChat($this->olena->key(), 'events', '601', blocked: true);
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtmlInOrder(['value="events"', 'disabled', 'Events bot (blocked)'])
+            ->call('switchBot', 'events')
+            ->assertNotDispatched('ftsc-open-conversation');
+
+        expect(Conversation::query()->where('bot_key', 'events')->exists())->toBeFalse();
+    });
+
     it('switches to another bot chat of the same participant', function (): void {
         $this->bots->addChat($this->olena->key(), 'events', '601');
 

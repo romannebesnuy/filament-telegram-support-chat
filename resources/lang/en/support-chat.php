@@ -33,6 +33,10 @@ return [
     'thread' => [
         'back' => 'Back to conversations',
         'bot' => 'Bot',
+        'send_via' => 'Send via',
+        'switch_bot' => 'Switch the bot you reply through',
+        'only_bot' => 'The only bot this person uses',
+        'bot_blocked' => ':bot (blocked)',
         'blocked' => 'Blocked',
         'blocked_notice' => 'This person blocked the bot or can no longer be reached through it.',
         'load_older' => 'Load older messages',
