@@ -31,7 +31,8 @@ return new class extends Migration
             $table->timestamp('pinned_at')->nullable();
             $table->timestamps();
 
-            $table->unique(['participant_type', 'participant_id', 'bot_key']);
+            // Short explicit names: MySQL and MariaDB allow at most 64 characters.
+            $table->unique(['participant_type', 'participant_id', 'bot_key'], 'ftsc_conversations_participant_bot_unique');
         });
 
         Schema::create($messages, function (Blueprint $table) use ($conversations): void {
@@ -46,8 +47,8 @@ return new class extends Migration
             $table->timestamp('sent_at')->nullable();
             $table->timestamps();
 
-            $table->index(['conversation_id', 'id']);
-            $table->index(['conversation_id', 'external_message_id']);
+            $table->index(['conversation_id', 'id'], 'ftsc_messages_conversation_index');
+            $table->index(['conversation_id', 'external_message_id'], 'ftsc_messages_external_id_index');
         });
     }
 

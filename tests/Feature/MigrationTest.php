@@ -16,3 +16,12 @@ it('rolls the tables back', function (): void {
     expect(Schema::hasTable('support_chat_conversations'))->toBeFalse()
         ->and(Schema::hasTable('support_chat_messages'))->toBeFalse();
 });
+
+it('keeps index names within the MySQL and MariaDB 64 character limit', function (): void {
+    $names = collect(['support_chat_conversations', 'support_chat_messages'])
+        ->flatMap(fn (string $table): array => array_column(Schema::getIndexes($table), 'name'))
+        ->reject(fn (string $name): bool => $name === 'primary');
+
+    expect($names)->not->toBeEmpty()
+        ->and($names->filter(fn (string $name): bool => strlen($name) > 64)->all())->toBe([]);
+});
