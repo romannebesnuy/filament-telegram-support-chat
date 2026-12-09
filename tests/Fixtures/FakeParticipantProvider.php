@@ -13,9 +13,28 @@ final class FakeParticipantProvider implements ParticipantProvider
     /** @var array<string, ParticipantData> */
     public array $participants = [];
 
-    public function add(string $id, string $name, ?string $subtitle = null, string $type = 'participant'): ParticipantData
-    {
-        $participant = new ParticipantData($type, $id, $name, $subtitle, 'https://example.test/participants/'.$id);
+    /**
+     * @param  array<string, string>  $details
+     */
+    public function add(
+        string $id,
+        string $name,
+        ?string $subtitle = null,
+        string $type = 'participant',
+        ?string $phone = null,
+        ?string $username = null,
+        array $details = [],
+    ): ParticipantData {
+        $participant = new ParticipantData(
+            $type,
+            $id,
+            $name,
+            $subtitle,
+            'https://example.test/participants/'.$id,
+            phone: $phone,
+            username: $username,
+            details: $details,
+        );
 
         return $this->participants[$participant->key()->toString()] = $participant;
     }

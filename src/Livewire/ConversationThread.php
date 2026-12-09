@@ -233,6 +233,7 @@ class ConversationThread extends Component
         return view($view, [
             'conversation' => $conversation,
             'participant' => $participant,
+            'chats' => $chats,
             'botOptions' => $this->botOptions($chats, $currentChat, $conversation->bot_key),
             'isBlocked' => ! $currentChat instanceof BotChatData || $currentChat->isBlocked,
             'items' => ThreadItems::build($messages, $this->unreadAfterId),

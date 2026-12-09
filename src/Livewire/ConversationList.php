@@ -27,6 +27,9 @@ class ConversationList extends Component
     #[Url(as: 'unread', except: false)]
     public bool $unreadOnly = false;
 
+    #[Url(as: 'bot', except: '')]
+    public string $botKey = '';
+
     public ?int $selectedId = null;
 
     public int $activeLimit = self::PAGE_SIZE;
@@ -96,8 +99,12 @@ class ConversationList extends Component
 
     public function updatedSearch(): void
     {
-        $this->activeLimit = self::PAGE_SIZE;
-        $this->previousLimit = self::PAGE_SIZE;
+        $this->resetLimits();
+    }
+
+    public function updatedBotKey(): void
+    {
+        $this->resetLimits();
     }
 
     public function render(): View
@@ -106,8 +113,11 @@ class ConversationList extends Component
         $query = resolve(ConversationListQuery::class);
         $this->fingerprint = $query->fingerprint();
 
-        $active = $query->section('active', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->activeLimit);
-        $previous = $query->section('previous', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->previousLimit);
+        $botKeys = $query->botKeys();
+        $botKey = in_array($this->botKey, $botKeys, true) ? $this->botKey : null;
+
+        $active = $query->section('active', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->activeLimit, $botKey);
+        $previous = $query->section('previous', $this->search, $this->unreadOnly, $plugin->getActiveWindowDays(), $this->previousLimit, $botKey);
 
         $hasMoreActive = $active->count() > $this->activeLimit;
         $hasMorePrevious = $previous->count() > $this->previousLimit;
@@ -121,9 +131,17 @@ class ConversationList extends Component
         $bots = resolve(BotProvider::class);
         $botLabels = [];
 
-        foreach ($active->concat($previous)->pluck('bot_key')->unique() as $botKey) {
-            $botLabels[$botKey] = $bots->label($botKey);
+        foreach ($active->concat($previous)->pluck('bot_key')->concat($botKeys)->unique() as $key) {
+            $botLabels[$key] = $bots->label($key);
         }
+
+        $botFilterOptions = [];
+
+        foreach ($botKeys as $key) {
+            $botFilterOptions[$key] = $botLabels[$key];
+        }
+
+        asort($botFilterOptions, SORT_NATURAL | SORT_FLAG_CASE);
 
         /** @var view-string $view */
         $view = 'filament-telegram-support-chat::livewire.conversation-list';
@@ -135,9 +153,17 @@ class ConversationList extends Component
             ],
             'participants' => $participants,
             'botLabels' => $botLabels,
+            'botFilterOptions' => count($botFilterOptions) > 1 ? $botFilterOptions : [],
+            'isFiltered' => filled($this->search) || $this->unreadOnly || $botKey !== null,
             'totalUnread' => $query->totalUnreadConversations(),
             'pollSeconds' => $plugin->getListPollSeconds(),
         ]);
+    }
+
+    protected function resetLimits(): void
+    {
+        $this->activeLimit = self::PAGE_SIZE;
+        $this->previousLimit = self::PAGE_SIZE;
     }
 
     protected function authorizeAccess(): void

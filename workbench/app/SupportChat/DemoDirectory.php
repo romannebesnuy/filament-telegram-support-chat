@@ -6,6 +6,7 @@ namespace Workbench\App\SupportChat;
 
 use Carbon\CarbonImmutable;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\CountsParticipants;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\BotChatData;
@@ -16,7 +17,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantKey;
 /**
  * In-memory people and bots for the workbench demo app. Not used by tests.
  */
-final class DemoDirectory implements BotProvider, MessageTransport, ParticipantProvider
+final class DemoDirectory implements BotProvider, CountsParticipants, MessageTransport, ParticipantProvider
 {
     /** @var array<string, array{0: string, 1: string, 2: list<string>}> */
     public const array PEOPLE = [
@@ -29,6 +30,11 @@ final class DemoDirectory implements BotProvider, MessageTransport, ParticipantP
     ];
 
     public const array BOTS = ['news' => 'News bot', 'events' => 'Events bot'];
+
+    public function count(): int
+    {
+        return count(self::PEOPLE);
+    }
 
     public function search(string $term, int $limit = 20): array
     {
@@ -94,7 +100,17 @@ final class DemoDirectory implements BotProvider, MessageTransport, ParticipantP
     private function participant(string $id): ParticipantData
     {
         [$name, $subtitle] = self::PEOPLE[$id];
+        $isUsername = str_starts_with($subtitle, '@');
 
-        return new ParticipantData('person', $id, $name, $subtitle, '/admin');
+        return new ParticipantData(
+            'person',
+            $id,
+            $name,
+            $subtitle,
+            '/admin',
+            phone: $isUsername ? null : $subtitle,
+            username: $isUsername ? substr($subtitle, 1) : null,
+            details: ['Member since' => '20'.(20 + (int) $id)],
+        );
     }
 }

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Facades\SupportChat as SupportChatFacade;
@@ -16,6 +18,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationList;
 use RomanNebesnuy\FilamentTelegramSupportChat\Livewire\ConversationThread;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+use RomanNebesnuy\FilamentTelegramSupportChat\Tests\Fixtures\FakeCountingParticipantProvider;
 
 beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -46,6 +49,41 @@ describe('page', function (): void {
         Livewire::withQueryParams(['c' => 999])
             ->test(SupportChat::class)
             ->assertSet('conversationId', null);
+    });
+
+    it('lists the first participants before anything is typed', function (): void {
+        Livewire::test(SupportChat::class)
+            ->mountAction('newChat')
+            ->assertFormFieldExists('participant', fn (Select $field): bool => $field->getOptions() === [
+                'participant:1' => 'Olena Petrenko · +380 67 111 2233',
+                'participant:2' => 'Ivan Shevchenko · @ivan',
+            ]);
+    });
+
+    it('explains the new chat list without a total when the provider cannot count', function (): void {
+        Livewire::test(SupportChat::class)
+            ->mountAction('newChat')
+            ->assertMountedActionModalSee('The list shows people who have written to one of your bots.')
+            ->assertMountedActionModalSee('Search by name, phone or @username.')
+            ->assertMountedActionModalDontSee('contacts available');
+    });
+
+    it('shows how many participants are available when the provider counts them', function (): void {
+        $this->app->instance(ParticipantProvider::class, new FakeCountingParticipantProvider($this->participants, 120));
+
+        Livewire::test(SupportChat::class)
+            ->mountAction('newChat')
+            ->assertMountedActionModalSee('120 contacts available. The first 50 are listed.');
+    });
+
+    it('uses Ukrainian plural forms for the participant total', function (): void {
+        app()->setLocale('uk');
+        $this->app->instance(ParticipantProvider::class, new FakeCountingParticipantProvider($this->participants, 22));
+
+        Livewire::test(SupportChat::class)
+            ->mountAction('newChat')
+            ->assertMountedActionModalSee('Доступно 22 контакти.')
+            ->assertMountedActionModalDontSee('У списку перші');
     });
 
     it('starts a new chat with the default bot preselected', function (): void {
@@ -108,6 +146,46 @@ describe('conversation list', function (): void {
 
         Livewire::test(ConversationList::class)
             ->set('search', 'zzz')
+            ->assertSee('Nothing found.');
+    });
+
+    it('filters conversations by bot', function (): void {
+        $this->bots->addChat($this->ivan->key(), 'events', '602');
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'news question');
+        SupportChatFacade::recordInbound($this->ivan, 'events', '602', 'events question');
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeHtml('data-ftsc-bot-filter')
+            ->assertSeeInOrder(['All bots', 'Events bot', 'News bot'])
+            ->set('botKey', 'events')
+            ->assertSee('events question')
+            ->assertDontSee('news question');
+    });
+
+    it('hides the bot filter when every conversation uses one bot', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+
+        Livewire::test(ConversationList::class)
+            ->assertDontSeeHtml('data-ftsc-bot-filter')
+            ->set('botKey', 'news')
+            ->assertSee('one');
+    });
+
+    it('ignores an unknown bot filter', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+
+        Livewire::withQueryParams(['bot' => 'gone'])
+            ->test(ConversationList::class)
+            ->assertSee('one');
+    });
+
+    it('shows a nothing-found state when the bot filter matches nothing', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'one');
+        SupportChatFacade::recordInbound($this->ivan, 'events', '602', 'two');
+
+        Livewire::test(ConversationList::class)
+            ->set('botKey', 'events')
+            ->set('search', 'one')
             ->assertSee('Nothing found.');
     });
 
@@ -191,6 +269,46 @@ describe('conversation thread', function (): void {
             ->assertSee('Staff');
 
         Queue::assertPushed(DeliverReply::class);
+    });
+
+    it('keeps showing the subtitle when no contact fields are given', function (): void {
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtml('class="ftsc-thread-subtitle"')
+            ->assertSee('+380 67 111 2233')
+            ->assertDontSeeHtml('href="tel:');
+    });
+
+    it('shows the phone and Telegram username with copy buttons', function (): void {
+        $this->participants->add('1', 'Olena Petrenko', '+380 67 111 2233', phone: '+380 67 111 2233', username: 'olena_p');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtml('href="tel:+380671112233"')
+            ->assertSeeHtml('href="https://t.me/olena_p"')
+            ->assertSee('@olena_p')
+            ->assertSeeHtml('aria-label="Copy name"')
+            ->assertSeeHtml('aria-label="Copy phone number"')
+            ->assertSeeHtml('aria-label="Copy username"')
+            ->assertDontSeeHtml('class="ftsc-thread-subtitle"');
+    });
+
+    it('does not link an invalid Telegram username', function (): void {
+        $this->participants->add('1', 'Olena Petrenko', username: 'bad-name');
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSee('@bad-name')
+            ->assertDontSeeHtml('https://t.me/');
+    });
+
+    it('previews the participant with their bot chats and details', function (): void {
+        $this->participants->add('1', 'Olena Petrenko', phone: '+380 67 111 2233', username: 'olena_p', details: ['City' => 'Kyiv', 'Member since' => '2021']);
+        $this->bots->addChat($this->olena->key(), 'events', '601', blocked: true);
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $this->conversation->id])
+            ->assertSeeHtml('aria-label="Quick view"')
+            ->assertSeeInOrder(['Bot chats', 'News bot', 'Last seen', 'Events bot', 'Blocked'])
+            ->assertSeeInOrder(['City', 'Kyiv', 'Member since', '2021'])
+            ->assertSee('Open full profile')
+            ->assertSeeHtml('href="https://example.test/participants/1"');
     });
 
     it('shows a validation error for an empty reply', function (): void {

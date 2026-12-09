@@ -6,10 +6,11 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 
 ## Features
 
-- An inbox split into **Active** and **Previous** conversations, with search, unread badges and relative times.
+- An inbox split into **Active** and **Previous** conversations, with search, an unread filter, a bot filter (shown when more than one bot has conversations), unread badges and relative times.
+- A thread header with the person's name, phone (`tel:` link) and Telegram `@username` (`t.me` link), each with a copy button, plus a quick-view modal: avatar, contacts, bot chats with blocked state and last seen time, extra details and a link to the full profile.
 - A thread with day separators, grouped messages, delivery status (pending, sent, failed or blocked) and retry for failed replies.
 - One conversation per person and bot. The bot is picked automatically, and staff can switch to another.
-- A **New chat** action: pick a person, then one of their bots.
+- A **New chat** action: pick a person, then one of their bots. The first 50 people are listed before you type, and the total is shown when your provider can count them.
 - Updates by polling (no websockets needed). Works on mobile, follows dark mode and the panel's colours, and handles right-to-left text.
 - The plugin stores messages in its own tables. Your app connects through three small contracts:
   - `ParticipantProvider`: who staff can chat with.
@@ -46,7 +47,8 @@ Anything that runs in queue workers is set in `config/support-chat.php`, or boun
 
 | Contract | Purpose |
 |---|---|
-| `Contracts\ParticipantProvider` | Who staff can chat with: search, `find`, `findMany`, returning `ParticipantData` (name, subtitle, admin URL). |
+| `Contracts\ParticipantProvider` | Who staff can chat with: search, `find`, `findMany`, returning `ParticipantData` (name, subtitle, admin URL, avatar, and optionally `phone`, `username` and `details`). |
+| `Contracts\CountsParticipants` | Optional. Implement it on your participant provider (`count(): int`) to show how many people staff can start a chat with in the New chat modal. |
 | `Contracts\BotProvider` | A participant's bot chats (`BotChatData`: bot key, label, chat id, blocked flag, last seen), plus bot labels. |
 | `Contracts\MessageTransport` | Sends one plain-text reply and returns `DeliveryResult::sent()`, `::blocked()` or `::failed()`. Defaults to `TelegramBotSdkTransport`, which reads tokens from `support-chat.telegram.bots`. |
 
@@ -56,6 +58,22 @@ Anything that runs in queue workers is set in `config/support-chat.php`, or boun
 'bot_provider' => App\SupportChat\SingleBotProvider::class,
 'telegram' => ['bots' => ['default' => env('TELEGRAM_BOT_TOKEN')]],
 'rate_limiter' => 'telegram-messages', // optional RateLimiter::for() name
+```
+
+`ParticipantData` only needs a type, id and name. The other fields are optional and add to the UI when you fill them:
+
+```php
+new ParticipantData(
+    type: 'user',
+    id: (string) $user->id,
+    name: $user->name,
+    subtitle: $user->phone,                // shown under the name unless it repeats the phone or username
+    url: UserResource::getUrl('view', ['record' => $user]),
+    avatarUrl: $user->avatar_url,
+    phone: $user->phone,                   // tel: link and copy button
+    username: $user->telegram_username,    // without the leading @; linked to t.me when valid
+    details: ['City' => 'Kyiv'],           // label => value rows in the quick view
+);
 ```
 
 Record what people write to your bot from your webhook handler:

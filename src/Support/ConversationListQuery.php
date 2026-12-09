@@ -25,9 +25,9 @@ final readonly class ConversationListQuery
     /**
      * @return Collection<int, Conversation>
      */
-    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit): Collection
+    public function section(string $section, string $search, bool $unreadOnly, int $activeWindowDays, int $limit, ?string $botKey = null): Collection
     {
-        $query = $this->base($search, $unreadOnly);
+        $query = $this->base($search, $unreadOnly, $botKey);
         $cutoff = CarbonImmutable::now()->subDays($activeWindowDays);
 
         if ($section === 'active') {
@@ -57,6 +57,21 @@ final readonly class ConversationListQuery
         return (is_scalar($latest) ? (string) $latest : '').'|'.Conversation::query()->count();
     }
 
+    /**
+     * Every bot key that has at least one conversation, for the bot filter.
+     *
+     * @return list<string>
+     */
+    public function botKeys(): array
+    {
+        return array_values(Conversation::query()
+            ->distinct()
+            ->orderBy('bot_key')
+            ->pluck('bot_key')
+            ->map(fn (mixed $botKey): string => (string) $botKey)
+            ->all());
+    }
+
     public function totalUnreadConversations(): int
     {
         return $this->whereHasUnread(Conversation::query())->count();
@@ -65,10 +80,14 @@ final readonly class ConversationListQuery
     /**
      * @return Builder<Conversation>
      */
-    private function base(string $search, bool $unreadOnly): Builder
+    private function base(string $search, bool $unreadOnly, ?string $botKey): Builder
     {
         $query = Conversation::query()->withUnreadCount();
         $search = trim($search);
+
+        if ($botKey !== null && $botKey !== '') {
+            $query->where('bot_key', $botKey);
+        }
 
         if ($search !== '') {
             $keys = array_map(

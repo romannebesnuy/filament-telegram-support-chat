@@ -28,17 +28,35 @@
             />
         </x-filament::input.wrapper>
 
-        <label class="ftsc-filter">
-            <x-filament::input.checkbox wire:model.live="unreadOnly" />
-            <span>{{ __('filament-telegram-support-chat::support-chat.list.unread_only') }}</span>
-        </label>
+        <div class="ftsc-filters">
+            <label class="ftsc-filter">
+                <x-filament::input.checkbox wire:model.live="unreadOnly" />
+                <span>{{ __('filament-telegram-support-chat::support-chat.list.unread_only') }}</span>
+            </label>
+
+            @if ($botFilterOptions !== [])
+                <x-filament::input.wrapper class="ftsc-bot-filter">
+                    <x-filament::input.select
+                        wire:model.live="botKey"
+                        data-ftsc-bot-filter
+                        aria-label="{{ __('filament-telegram-support-chat::support-chat.list.bot_filter') }}"
+                        title="{{ __('filament-telegram-support-chat::support-chat.list.bot_filter') }}"
+                    >
+                        <option value="">{{ __('filament-telegram-support-chat::support-chat.list.all_bots') }}</option>
+                        @foreach ($botFilterOptions as $key => $label)
+                            <option value="{{ $key }}">{{ $label }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            @endif
+        </div>
     </div>
 
     <div class="ftsc-list-scroll">
         @if ($sections['active']['conversations']->isEmpty() && $sections['previous']['conversations']->isEmpty())
             <div class="ftsc-empty ftsc-empty-compact">
                 <p class="ftsc-empty-text">
-                    {{ filled($search) || $unreadOnly
+                    {{ $isFiltered
                         ? __('filament-telegram-support-chat::support-chat.empty.nothing_found')
                         : __('filament-telegram-support-chat::support-chat.empty.no_conversations') }}
                 </p>

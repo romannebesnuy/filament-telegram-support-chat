@@ -1,6 +1,16 @@
 @php
     use Filament\Support\Facades\FilamentView;
     use RomanNebesnuy\FilamentTelegramSupportChat\Enums\SupportChatRenderHook;
+    use RomanNebesnuy\FilamentTelegramSupportChat\Support\RelativeTime;
+
+    $phone = trim((string) $participant?->phone);
+    $phoneHref = preg_replace('/[^\d+]/', '', $phone);
+    $username = ltrim(trim((string) $participant?->username), '@');
+    $subtitle = trim((string) $participant?->subtitle);
+    $digitsOnly = fn (string $value): string => (string) preg_replace('/\D/', '', $value);
+    $showSubtitle = $subtitle !== ''
+        && ! ($phone !== '' && ($subtitle === $phone || ($digitsOnly($subtitle) !== '' && $digitsOnly($subtitle) === $digitsOnly($phone))))
+        && ! ($username !== '' && ltrim($subtitle, '@') === $username);
 @endphp
 
 <div class="ftsc-component">
@@ -81,13 +91,138 @@
         <x-filament-telegram-support-chat::avatar :participant="$participant" />
 
         <div class="ftsc-thread-who">
-            @if ($participant?->url)
-                <a href="{{ $participant->url }}" class="ftsc-thread-name" dir="auto">{{ $participant->name }}</a>
-            @else
-                <span class="ftsc-thread-name" dir="auto">{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}</span>
-            @endif
-            @if ($participant?->subtitle)
+            <div class="ftsc-thread-name-row">
+                @if ($participant?->url)
+                    <a href="{{ $participant->url }}" class="ftsc-thread-name" dir="auto">{{ $participant->name }}</a>
+                @else
+                    <span class="ftsc-thread-name" dir="auto">{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}</span>
+                @endif
+
+                @if ($participant)
+                    <x-filament-telegram-support-chat::copy-button :value="$participant->name" :label="__('filament-telegram-support-chat::support-chat.thread.copy_name')" />
+
+                    <x-filament::modal
+                        :id="'ftsc-participant-preview-'.$conversation->id"
+                        width="md"
+                        :heading="__('filament-telegram-support-chat::support-chat.preview.heading')"
+                    >
+                        <x-slot name="trigger">
+                            <button
+                                type="button"
+                                class="ftsc-copy"
+                                data-ftsc-preview
+                                title="{{ __('filament-telegram-support-chat::support-chat.thread.preview') }}"
+                                aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.preview') }}"
+                            >
+                                <x-filament::icon icon="heroicon-m-eye" class="ftsc-icon-xs" />
+                            </button>
+                        </x-slot>
+
+                        <div class="ftsc-preview">
+                            <div class="ftsc-preview-head">
+                                <x-filament-telegram-support-chat::avatar :participant="$participant" size="lg" />
+                                <div class="ftsc-preview-who">
+                                    <div class="ftsc-thread-name-row">
+                                        <span class="ftsc-preview-name" dir="auto">{{ $participant->name }}</span>
+                                        <x-filament-telegram-support-chat::copy-button :value="$participant->name" :label="__('filament-telegram-support-chat::support-chat.thread.copy_name')" />
+                                    </div>
+                                    @if ($showSubtitle)
+                                        <span class="ftsc-thread-subtitle" dir="auto">{{ $participant->subtitle }}</span>
+                                    @endif
+                                </div>
+                            </div>
+
+                            @if ($phone !== '' || $username !== '' || $participant->details !== [])
+                                <dl class="ftsc-preview-list">
+                                    @if ($phone !== '')
+                                        <div class="ftsc-preview-item">
+                                            <dt>{{ __('filament-telegram-support-chat::support-chat.preview.phone') }}</dt>
+                                            <dd>
+                                                <a href="tel:{{ $phoneHref }}" class="ftsc-contact" dir="ltr">{{ $phone }}</a>
+                                                <x-filament-telegram-support-chat::copy-button :value="$phone" :label="__('filament-telegram-support-chat::support-chat.thread.copy_phone')" />
+                                            </dd>
+                                        </div>
+                                    @endif
+                                    @if ($username !== '')
+                                        <div class="ftsc-preview-item">
+                                            <dt>{{ __('filament-telegram-support-chat::support-chat.preview.telegram') }}</dt>
+                                            <dd>
+                                                @if ($participant->telegramUrl())
+                                                    <a href="{{ $participant->telegramUrl() }}" target="_blank" rel="noopener" class="ftsc-contact" dir="ltr">{{ '@'.$username }}</a>
+                                                @else
+                                                    <span class="ftsc-contact" dir="ltr">{{ '@'.$username }}</span>
+                                                @endif
+                                                <x-filament-telegram-support-chat::copy-button :value="'@'.$username" :label="__('filament-telegram-support-chat::support-chat.thread.copy_username')" />
+                                            </dd>
+                                        </div>
+                                    @endif
+                                    @foreach ($participant->details as $detailLabel => $detailValue)
+                                        <div class="ftsc-preview-item">
+                                            <dt dir="auto">{{ $detailLabel }}</dt>
+                                            <dd dir="auto">{{ $detailValue }}</dd>
+                                        </div>
+                                    @endforeach
+                                </dl>
+                            @endif
+
+                            <div>
+                                <h3 class="ftsc-preview-title">{{ __('filament-telegram-support-chat::support-chat.preview.bots') }}</h3>
+                                @if ($chats === [])
+                                    <p class="ftsc-empty-text">{{ __('filament-telegram-support-chat::support-chat.preview.no_bots') }}</p>
+                                @else
+                                    <ul class="ftsc-preview-bots" role="list">
+                                        @foreach ($chats as $chat)
+                                            <li class="ftsc-preview-bot">
+                                                <span class="ftsc-bot-badge">{{ $chat->botLabel }}</span>
+                                                @if ($chat->isBlocked)
+                                                    <x-filament::badge color="danger" size="sm" icon="heroicon-m-no-symbol">{{ __('filament-telegram-support-chat::support-chat.preview.blocked') }}</x-filament::badge>
+                                                @endif
+                                                @if ($chat->lastSeenAt)
+                                                    <time class="ftsc-row-time" datetime="{{ $chat->lastSeenAt->toIso8601String() }}" title="{{ $chat->lastSeenAt->setTimezone(config('app.timezone'))->format('d.m.Y H:i') }}">
+                                                        {{ __('filament-telegram-support-chat::support-chat.preview.last_seen', ['time' => RelativeTime::short($chat->lastSeenAt)]) }}
+                                                    </time>
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        </div>
+
+                        @if ($participant->url)
+                            <x-slot name="footer">
+                                <x-filament::button tag="a" :href="$participant->url" icon="heroicon-m-arrow-top-right-on-square">
+                                    {{ __('filament-telegram-support-chat::support-chat.preview.open_profile') }}
+                                </x-filament::button>
+                            </x-slot>
+                        @endif
+                    </x-filament::modal>
+                @endif
+            </div>
+
+            @if ($showSubtitle)
                 <span class="ftsc-thread-subtitle" dir="auto">{{ $participant->subtitle }}</span>
+            @endif
+
+            @if ($phone !== '' || $username !== '')
+                <span class="ftsc-thread-contacts">
+                    @if ($phone !== '')
+                        <span class="ftsc-contact-item">
+                            <a href="tel:{{ $phoneHref }}" class="ftsc-contact" dir="ltr" title="{{ __('filament-telegram-support-chat::support-chat.thread.call', ['phone' => $phone]) }}">{{ $phone }}</a>
+                            <x-filament-telegram-support-chat::copy-button :value="$phone" :label="__('filament-telegram-support-chat::support-chat.thread.copy_phone')" />
+                        </span>
+                    @endif
+                    @if ($username !== '')
+                        <span class="ftsc-contact-item">
+                            @if ($participant->telegramUrl())
+                                <a href="{{ $participant->telegramUrl() }}" target="_blank" rel="noopener" class="ftsc-contact" dir="ltr" title="{{ __('filament-telegram-support-chat::support-chat.thread.open_telegram') }}">{{ '@'.$username }}</a>
+                            @else
+                                <span class="ftsc-contact" dir="ltr">{{ '@'.$username }}</span>
+                            @endif
+                            <x-filament-telegram-support-chat::copy-button :value="'@'.$username" :label="__('filament-telegram-support-chat::support-chat.thread.copy_username')" />
+                        </span>
+                    @endif
+                </span>
             @endif
         </div>
 

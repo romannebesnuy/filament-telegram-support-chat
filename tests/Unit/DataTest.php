@@ -30,3 +30,23 @@ it('redacts tokens in delivery results', function (): void {
     expect($result->status)->toBe(DeliveryStatus::Blocked)
         ->and($result->reason)->toBe('[redacted-token] blocked');
 });
+
+it('keeps the contact fields optional', function (): void {
+    $participant = new ParticipantData('contact', '1', 'Olena');
+
+    expect($participant->phone)->toBeNull()
+        ->and($participant->username)->toBeNull()
+        ->and($participant->details)->toBe([])
+        ->and($participant->telegramUrl())->toBeNull();
+});
+
+it('links valid Telegram usernames only', function (?string $username, ?string $url): void {
+    expect((new ParticipantData('contact', '1', 'Olena', username: $username))->telegramUrl())->toBe($url);
+})->with([
+    'plain' => ['ivan_sh', 'https://t.me/ivan_sh'],
+    'leading at' => ['@ivan_sh', 'https://t.me/ivan_sh'],
+    'too short' => ['abcd', null],
+    'too long' => [str_repeat('a', 33), null],
+    'invalid characters' => ['ivan-sh', null],
+    'empty' => ['', null],
+]);

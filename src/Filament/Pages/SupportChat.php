@@ -22,6 +22,7 @@ use Override;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\OpenConversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\ResolveDefaultBot;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\CountsParticipants;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\BotChatData;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\ParticipantData;
@@ -34,6 +35,9 @@ use UnitEnum;
 class SupportChat extends Page
 {
     public const string BADGE_CACHE_KEY = 'filament-telegram-support-chat.unread-conversations';
+
+    /** How many participants the New chat select lists and searches at once. */
+    public const int NEW_CHAT_PARTICIPANT_LIMIT = 50;
 
     protected string $view = 'filament-telegram-support-chat::pages.support-chat';
 
@@ -86,6 +90,7 @@ class SupportChat extends Page
             ->icon(Heroicon::OutlinedPencilSquare)
             ->size('sm')
             ->modalHeading(__('filament-telegram-support-chat::support-chat.new_chat.heading'))
+            ->modalDescription(__('filament-telegram-support-chat::support-chat.new_chat.description'))
             ->modalSubmitActionLabel(__('filament-telegram-support-chat::support-chat.new_chat.submit'))
             ->modalWidth(Width::Medium)
             ->authorize(fn (): bool => static::canAccess())
@@ -93,20 +98,19 @@ class SupportChat extends Page
                 Select::make('participant')
                     ->label(__('filament-telegram-support-chat::support-chat.new_chat.participant'))
                     ->placeholder(__('filament-telegram-support-chat::support-chat.new_chat.participant_placeholder'))
+                    ->helperText(fn (): string => $this->newChatHelperText())
                     ->searchable()
                     ->required()
                     ->live()
-                    ->getSearchResultsUsing(fn (string $search): array => collect(resolve(ParticipantProvider::class)->search($search, 25))
-                        ->mapWithKeys(fn (ParticipantData $participant): array => [
-                            $participant->key()->toString() => $participant->subtitle !== null && $participant->subtitle !== ''
-                                ? $participant->name.' · '.$participant->subtitle
-                                : $participant->name,
-                        ])
-                        ->all())
+                    ->optionsLimit(self::NEW_CHAT_PARTICIPANT_LIMIT)
+                    ->options(fn (): array => $this->participantOptions(''))
+                    ->getSearchResultsUsing(fn (string $search): array => $this->participantOptions($search))
                     ->getOptionLabelUsing(function (mixed $value): ?string {
                         $key = is_string($value) ? ParticipantKey::parse($value) : null;
 
-                        return $key instanceof ParticipantKey ? resolve(ParticipantProvider::class)->find($key)?->name : null;
+                        $participant = $key instanceof ParticipantKey ? resolve(ParticipantProvider::class)->find($key) : null;
+
+                        return $participant instanceof ParticipantData ? $this->participantOptionLabel($participant) : null;
                     })
                     ->afterStateUpdated(function (mixed $state, Set $set): void {
                         $key = is_string($state) ? ParticipantKey::parse($state) : null;
@@ -233,6 +237,62 @@ class SupportChat extends Page
         $chat = resolve(ResolveDefaultBot::class)->handle($key);
 
         return $chat instanceof BotChatData ? resolve(OpenConversation::class)->handle($key, $chat->botKey, $chat->chatId) : null;
+    }
+
+    /**
+     * Participants for the New chat select, keyed by `type:id`, labelled
+     * "Name · subtitle".
+     *
+     * @return array<string, string>
+     */
+    protected function participantOptions(string $search): array
+    {
+        $options = [];
+
+        foreach (resolve(ParticipantProvider::class)->search($search, self::NEW_CHAT_PARTICIPANT_LIMIT) as $participant) {
+            $options[$participant->key()->toString()] = $this->participantOptionLabel($participant);
+        }
+
+        return $options;
+    }
+
+    protected function participantOptionLabel(ParticipantData $participant): string
+    {
+        $subtitle = $participant->subtitle;
+
+        if ($subtitle === null || $subtitle === '') {
+            $subtitle = $participant->phone ?? ($participant->username !== null && $participant->username !== '' ? '@'.ltrim($participant->username, '@') : null);
+        }
+
+        return $subtitle !== null && $subtitle !== '' ? $participant->name.' · '.$subtitle : $participant->name;
+    }
+
+    protected function newChatHelperText(): string
+    {
+        $text = __('filament-telegram-support-chat::support-chat.new_chat.helper');
+        $participants = $this->participantProvider();
+
+        if (! $participants instanceof CountsParticipants) {
+            return $text;
+        }
+
+        $count = $participants->count();
+        $text .= ' '.trans_choice('filament-telegram-support-chat::support-chat.new_chat.available', $count, ['count' => $count]);
+
+        if ($count > self::NEW_CHAT_PARTICIPANT_LIMIT) {
+            $text .= ' '.__('filament-telegram-support-chat::support-chat.new_chat.first_listed', ['limit' => self::NEW_CHAT_PARTICIPANT_LIMIT]);
+        }
+
+        return $text;
+    }
+
+    /**
+     * Typed as the contract on purpose: the bound class may or may not also
+     * implement CountsParticipants.
+     */
+    protected function participantProvider(): ParticipantProvider
+    {
+        return resolve(ParticipantProvider::class);
     }
 
     /**
