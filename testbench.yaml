@@ -1,0 +1,9 @@
+providers:
+  - Workbench\App\Providers\Filament\AdminPanelProvider
+
+workbench:
+  start: '/admin'
+  install: true
+  discovers:
+    web: true
+    views: true

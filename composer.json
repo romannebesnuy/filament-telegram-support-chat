@@ -1,0 +1,68 @@
+{
+    "name": "romannebesnuy/filament-telegram-support-chat",
+    "description": "Two-way Telegram support chat for Filament panels: conversation inbox, threads and replies through your bots.",
+    "keywords": ["laravel", "filament", "filament-plugin", "telegram", "support", "chat", "livewire"],
+    "homepage": "https://github.com/romannebesnuy/filament-telegram-support-chat",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Roman Nebesnuy",
+            "homepage": "https://github.com/romannebesnuy",
+            "role": "Developer"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "filament/filament": "^5.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "spatie/laravel-package-tools": "^1.92"
+    },
+    "require-dev": {
+        "irazasyed/telegram-bot-sdk": "^3.16",
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.24",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^4.0|^5.0",
+        "pestphp/pest-plugin-laravel": "^4.0|^5.0",
+        "pestphp/pest-plugin-livewire": "^4.0|^5.0",
+        "phpstan/extension-installer": "^1.4"
+    },
+    "suggest": {
+        "irazasyed/telegram-bot-sdk": "Required for the bundled TelegramBotSdkTransport (^3.16)."
+    },
+    "autoload": {
+        "psr-4": {
+            "RomanNebesnuy\\FilamentTelegramSupportChat\\": "src/",
+            "RomanNebesnuy\\FilamentTelegramSupportChat\\Database\\Factories\\": "database/factories/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "RomanNebesnuy\\FilamentTelegramSupportChat\\Tests\\": "tests/",
+            "Workbench\\App\\": "workbench/app/"
+        }
+    },
+    "scripts": {
+        "post-autoload-dump": "@php vendor/bin/testbench package:discover --ansi",
+        "test": "vendor/bin/pest",
+        "lint": "vendor/bin/pint",
+        "test:lint": "vendor/bin/pint --test",
+        "test:types": "vendor/bin/phpstan analyse --memory-limit=1G"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true,
+            "phpstan/extension-installer": true
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "RomanNebesnuy\\FilamentTelegramSupportChat\\SupportChatServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
