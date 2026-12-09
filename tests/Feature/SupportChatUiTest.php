@@ -8,6 +8,8 @@ use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationRead;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationUnread;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationHidden;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
@@ -123,6 +125,88 @@ describe('page', function (): void {
 });
 
 describe('conversation list', function (): void {
+    it('opens a right-click menu with unread, favorite and hide actions', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeHtml('x-on:contextmenu.prevent="openMenu($event, $el)"')
+            ->assertSeeHtml('data-ftsc-context-menu')
+            ->assertSeeHtml('data-ftsc-menu-unread')
+            ->assertSeeHtml('data-ftsc-menu-favorite')
+            ->assertSeeHtml('data-ftsc-menu-hide')
+            ->assertSeeHtml('data-ftsc-unread="1"');
+    });
+
+    it('marks a read conversation as unread for everyone until it is read again', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
+        $conversation = Conversation::query()->sole();
+        resolve(MarkConversationRead::class)->handle($conversation, $this->staff);
+        $query = resolve(ConversationListQuery::class);
+
+        expect($query->totalUnreadConversations())->toBe(0);
+
+        Livewire::test(ConversationList::class)
+            ->call('markUnread', $conversation->id)
+            ->assertSeeHtml('data-ftsc-marked-unread')
+            ->set('unreadOnly', true)
+            ->assertSee('Olena Petrenko');
+
+        expect($conversation->refresh()->marked_unread_at)->not->toBeNull()
+            ->and($query->totalUnreadConversations())->toBe(1);
+
+        Livewire::test(ConversationList::class)
+            ->call('markRead', $conversation->id)
+            ->assertDontSeeHtml('data-ftsc-marked-unread');
+
+        expect($conversation->refresh()->marked_unread_at)->toBeNull()
+            ->and($query->totalUnreadConversations())->toBe(0);
+    });
+
+    it('clears the unread mark when someone opens the conversation', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
+        $conversation = Conversation::query()->sole();
+        resolve(MarkConversationRead::class)->handle($conversation, $this->staff);
+        resolve(MarkConversationUnread::class)->handle($conversation->refresh());
+
+        Livewire::test(ConversationThread::class, ['conversationId' => $conversation->id])
+            ->call('markRead')
+            ->assertDispatched('ftsc-conversation-updated');
+
+        expect($conversation->refresh()->marked_unread_at)->toBeNull();
+    });
+
+    it('closes the open conversation when it is marked unread', function (): void {
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Hello');
+        $conversation = Conversation::query()->sole();
+
+        Livewire::test(ConversationList::class, ['selectedId' => $conversation->id])
+            ->call('markUnread', $conversation->id)
+            ->assertSet('selectedId', null)
+            ->assertDispatched('ftsc-close-conversation');
+    });
+
+    it('shows filters as a panel of list items behind a filter button', function (): void {
+        $this->bots->addChat($this->olena->key(), 'events', '601');
+        SupportChatFacade::recordInbound($this->olena, 'news', '501', 'News');
+        SupportChatFacade::recordInbound($this->olena, 'events', '601', 'Events');
+
+        Livewire::test(ConversationList::class)
+            ->assertSeeHtml('data-ftsc-filter-toggle')
+            ->assertSeeHtml('data-ftsc-filter-panel')
+            ->assertSeeHtml('data-ftsc-unread-only')
+            ->assertSeeHtml('data-ftsc-show-hidden')
+            ->assertSeeHtml('data-ftsc-bot-filter=""')
+            ->assertDontSeeHtml('data-ftsc-filter-count')
+            ->set('unreadOnly', true)
+            ->set('botKey', 'events')
+            ->assertSeeHtml('data-ftsc-filter-count>2</span>')
+            ->assertSeeHtml('data-ftsc-filter-clear')
+            ->call('resetFilters')
+            ->assertSet('unreadOnly', false)
+            ->assertSet('botKey', '')
+            ->assertDontSeeHtml('data-ftsc-filter-count');
+    });
+
     it('moves a favorite conversation into its own section for everyone', function (): void {
         SupportChatFacade::recordInbound($this->olena, 'news', '501', 'Olena writes');
         SupportChatFacade::recordInbound($this->ivan, 'news', '502', 'Ivan writes');

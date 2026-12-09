@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace RomanNebesnuy\FilamentTelegramSupportChat\Livewire;
 
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationRead;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationUnread;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationFavorite;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationHidden;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
+use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChat;
 use RomanNebesnuy\FilamentTelegramSupportChat\FilamentTelegramSupportChatPlugin;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\ConversationListQuery;
@@ -115,6 +119,35 @@ class ConversationList extends Component
         }
     }
 
+    public function markUnread(int $conversationId): void
+    {
+        $this->authorizeAccess();
+        $conversation = Conversation::query()->find($conversationId);
+
+        if (! $conversation instanceof Conversation) {
+            return;
+        }
+
+        resolve(MarkConversationUnread::class)->handle($conversation);
+        Cache::forget(SupportChat::BADGE_CACHE_KEY);
+
+        // An open conversation would mark itself read again, so close it, as Telegram does.
+        if ($this->selectedId === $conversationId) {
+            $this->selectedId = null;
+            $this->dispatch('ftsc-close-conversation');
+        }
+    }
+
+    public function markRead(int $conversationId): void
+    {
+        $this->authorizeAccess();
+        $conversation = Conversation::query()->find($conversationId);
+
+        if ($conversation instanceof Conversation && resolve(MarkConversationRead::class)->handle($conversation, auth()->user())) {
+            Cache::forget(SupportChat::BADGE_CACHE_KEY);
+        }
+    }
+
     public function loadMore(string $section): void
     {
         if ($section === 'favorites') {
@@ -188,9 +221,18 @@ class ConversationList extends Component
             'botLabels' => $botLabels,
             'botFilterOptions' => count($botFilterOptions) > 1 ? $botFilterOptions : [],
             'isFiltered' => filled($this->search) || $this->unreadOnly || $botKey !== null,
+            'activeFilterCount' => (int) $this->unreadOnly + (int) $this->showHidden + (int) ($botKey !== null),
             'totalUnread' => $query->totalUnreadConversations(),
             'pollSeconds' => $plugin->getListPollSeconds(),
         ]);
+    }
+
+    public function resetFilters(): void
+    {
+        $this->unreadOnly = false;
+        $this->showHidden = false;
+        $this->botKey = '';
+        $this->resetLimits();
     }
 
     public function updatedShowHidden(): void

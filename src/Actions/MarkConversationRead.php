@@ -19,13 +19,21 @@ final class MarkConversationRead
 {
     public function handle(Conversation $conversation, ?Authenticatable $reader = null): bool
     {
+        // Reading also clears a manual "mark as unread" flag.
+        $flagCleared = $conversation->marked_unread_at !== null
+            && Conversation::query()->whereKey($conversation->getKey())->whereNotNull('marked_unread_at')->update(['marked_unread_at' => null]) > 0;
+
+        if ($flagCleared) {
+            $conversation->marked_unread_at = null;
+        }
+
         $latestInbound = $conversation->messages()
             ->where('direction', Direction::Inbound->value)
             ->latest('id')
             ->first();
 
         if (! $latestInbound instanceof Message) {
-            return false;
+            return $flagCleared;
         }
 
         $previous = $conversation->staff_read_message_id;
@@ -43,7 +51,7 @@ final class MarkConversationRead
             ]);
 
         if ($updated === 0) {
-            return false;
+            return $flagCleared;
         }
 
         $conversation->refresh();

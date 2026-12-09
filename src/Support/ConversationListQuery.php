@@ -130,10 +130,12 @@ final readonly class ConversationListQuery
         $conversations = (new Conversation)->getTable();
         $messages = (new Message)->getTable();
 
-        return $query->whereHas('messages', fn (Builder $message): Builder => $message
-            ->where($messages.'.direction', Direction::Inbound->value)
-            ->where(fn (Builder $pointer): Builder => $pointer
-                ->whereNull($conversations.'.staff_read_message_id')
-                ->orWhereColumn($messages.'.id', '>', $conversations.'.staff_read_message_id')));
+        return $query->where(fn (Builder $unread): Builder => $unread
+            ->whereNotNull($conversations.'.marked_unread_at')
+            ->orWhereHas('messages', fn (Builder $message): Builder => $message
+                ->where($messages.'.direction', Direction::Inbound->value)
+                ->where(fn (Builder $pointer): Builder => $pointer
+                    ->whereNull($conversations.'.staff_read_message_id')
+                    ->orWhereColumn($messages.'.id', '>', $conversations.'.staff_read_message_id'))));
     }
 }

@@ -24,6 +24,11 @@ return [
         'first_listed' => 'У списку перші :limit.',
     ],
     'list' => [
+        'filters' => 'Фільтри',
+        'clear_filters' => 'Скинути фільтри',
+        'mark_unread' => 'Позначити непрочитаним',
+        'mark_read' => 'Позначити прочитаним',
+        'marked_unread' => 'Позначено непрочитаним',
         'favorites' => 'Обрані',
         'show_hidden' => 'Показати приховані',
         'hidden' => 'Приховано',

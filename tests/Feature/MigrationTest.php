@@ -33,3 +33,11 @@ it('adds the hidden_at column and removes it on rollback', function (): void {
 
     expect(Schema::hasColumn('support_chat_conversations', 'hidden_at'))->toBeFalse();
 });
+
+it('adds the marked_unread_at column and removes it on rollback', function (): void {
+    expect(Schema::hasColumn('support_chat_conversations', 'marked_unread_at'))->toBeTrue();
+
+    (include __DIR__.'/../../database/migrations/add_marked_unread_at_to_support_chat_conversations.php.stub')->down();
+
+    expect(Schema::hasColumn('support_chat_conversations', 'marked_unread_at'))->toBeFalse();
+});

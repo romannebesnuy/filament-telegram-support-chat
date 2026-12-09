@@ -24,6 +24,11 @@ return [
         'first_listed' => 'The first :limit are listed.',
     ],
     'list' => [
+        'filters' => 'Filters',
+        'clear_filters' => 'Clear filters',
+        'mark_unread' => 'Mark as unread',
+        'mark_read' => 'Mark as read',
+        'marked_unread' => 'Marked as unread',
         'favorites' => 'Favorites',
         'show_hidden' => 'Show hidden',
         'hidden' => 'Hidden',

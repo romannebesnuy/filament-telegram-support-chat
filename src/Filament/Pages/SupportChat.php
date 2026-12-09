@@ -77,6 +77,7 @@ class SupportChat extends Page
         $this->dispatch('ftsc-conversation-opened', conversationId: $conversationId);
     }
 
+    #[On('ftsc-close-conversation')]
     public function closeConversation(): void
     {
         $this->conversationId = null;
