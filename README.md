@@ -13,7 +13,8 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 - A **New chat** action: pick a person, then one of their bots. The first 50 people are listed before you type, and the total is shown when your provider can count them.
 - **Team inbox**:
   - **Saved replies**: a page to prepare shared answers, inserted in the chat by typing `/` or with the bookmark button. `{name}`, `{first_name}` and `{staff_name}` are filled in.
-  - **Internal notes**: staff-only messages in the thread, never sent and not counted as unread.
+  - **Internal notes**: staff-only messages in the thread, never sent and not counted as unread. Notes are written in a larger multi-line field: Enter adds a line, Ctrl+Enter (⌘+Enter) saves.
+  - **Images** both ways: photos people send are shown in the thread, and staff attach an image (button, paste or drag and drop) with an optional caption. Every image is re-encoded as a JPEG of at most 1600 px with its metadata (such as GPS location) removed, kept on a private disk and shown only to staff.
   - **Replies to a message**: a reply button on each message and in its right-click menu. Replies are sent as native Telegram replies, and replies people send back are linked to your message.
   - **Assignment and status**: assign a conversation to a staff member, resolve it, or snooze it for an hour, 3 hours, until tomorrow or next week. A new message from the person reopens it. Filter the list by status, assignee and tag.
   - **Tags** on conversations, created inline.
@@ -25,7 +26,7 @@ A two-way support chat for [Filament](https://filamentphp.com) v5 panels. Staff 
 - The plugin stores messages in its own tables. Your app connects through three small contracts:
   - `ParticipantProvider`: who staff can chat with.
   - `BotProvider`: which bot chats each person has.
-  - `MessageTransport`: how a message is sent. A default transport for `irazasyed/telegram-bot-sdk` is included.
+  - `MessageTransport`: how a message is sent. A default transport for `irazasyed/telegram-bot-sdk` is included. Implement `MediaTransport` too to send and receive images; the default transport does.
 - `SupportChat::recordInbound()` stores incoming messages from your webhook handler.
 - `SupportChat::isConversationActive()` lets your bot stay quiet while staff are talking to that person.
 - English and Ukrainian translations.
@@ -109,11 +110,25 @@ SupportChat::recordInbound(
     replyToTelegramMessageId: isset($message['reply_to_message']) ? (string) $message['reply_to_message']['message_id'] : null,
 );
 
+// A photo: pass its caption as the text and the file id of the largest size.
+SupportChat::recordInbound(
+    $user, 'default', $chatId, $message['caption'] ?? '',
+    externalId: (string) $messageId,
+    photoFileId: end($message['photo'])['file_id'],
+);
+
 // Keep your bot's automatic replies quiet while staff are talking to this person:
 if (SupportChat::isConversationActive($user, 'default', hours: 24)) {
     return;
 }
 ```
+
+### Upgrading to 0.3
+
+- Publish and run the new migration (`add_attachments_to_support_chat_messages`).
+- Images are stored on `support-chat.attachments.disk` (default `local`). Keep it private: the panel serves images to authorized staff through its own route. Add the `attachments` block from the package config if you published it.
+- The optimizer uses the GD extension (and `exif` to turn phone photos upright). Without GD, JPEG, PNG and WebP images are stored as they are.
+- Run `php artisan filament:assets` for the new styles.
 
 ### Upgrading to 0.2
 

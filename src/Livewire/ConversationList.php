@@ -340,7 +340,7 @@ class ConversationList extends Component
             count: $messages->count(),
             conversationId: $newest->conversation_id,
             title: $participant->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant'),
-            body: Conversation::previewOf($newest->body),
+            body: $newest->summary(),
         );
     }
 

@@ -8,6 +8,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\RateLimited;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MediaTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
@@ -16,6 +17,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Events\ReplyFailed;
 use RomanNebesnuy\FilamentTelegramSupportChat\Events\ReplySent;
 use RomanNebesnuy\FilamentTelegramSupportChat\Exceptions\RetryableDeliveryFailure;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\TokenRedactor;
 use Throwable;
 
@@ -67,13 +69,34 @@ final class DeliverReply implements ShouldBeUnique, ShouldQueue
         }
 
         $conversation = $message->conversation;
-        $result = $transport->send($conversation->bot_key, $conversation->chat_id, $message->body, $message->replyTo?->telegramMessageId());
+        $replyTo = $message->replyTo?->telegramMessageId();
+
+        $result = $message->hasImage()
+            ? $this->sendImage($transport, $message, $replyTo)
+            : $transport->send($conversation->bot_key, $conversation->chat_id, $message->body, $replyTo);
 
         match ($result->status) {
             DeliveryStatus::Sent => $this->markSent($message, $result),
             DeliveryStatus::Blocked => $this->markBlocked($message, $result),
             default => $this->handleFailure($message, $result),
         };
+    }
+
+    private function sendImage(MessageTransport $transport, Message $message, ?string $replyTo): DeliveryResult
+    {
+        if (! $transport instanceof MediaTransport) {
+            return DeliveryResult::failed('The transport cannot send images.');
+        }
+
+        $contents = resolve(ImageStore::class)->contents($message);
+
+        if ($contents === null) {
+            return DeliveryResult::failed('The image file is missing.');
+        }
+
+        $filename = 'image.'.pathinfo((string) $message->attachment_path, PATHINFO_EXTENSION);
+
+        return $transport->sendPhoto($message->conversation->bot_key, $message->conversation->chat_id, $contents, $filename, $message->body, $replyTo);
     }
 
     public function failed(?Throwable $exception): void

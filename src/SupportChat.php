@@ -22,7 +22,8 @@ final class SupportChat
     /**
      * Stores a message a participant sent to one of your bots. Pass Telegram's
      * own message id, and the id of the message it replies to, to enable
-     * replies in both directions.
+     * replies in both directions. For a photo pass its caption as the text
+     * and the Telegram file id of the largest size as `$photoFileId`.
      */
     public function recordInbound(
         ParticipantKey|ParticipantData|Model $participant,
@@ -33,8 +34,9 @@ final class SupportChat
         ?CarbonInterface $at = null,
         ?string $telegramMessageId = null,
         ?string $replyToTelegramMessageId = null,
+        ?string $photoFileId = null,
     ): Message {
-        return resolve(RecordInbound::class)->handle(ParticipantKey::from($participant), $botKey, $chatId, $text, $externalId, $at, $telegramMessageId, $replyToTelegramMessageId);
+        return resolve(RecordInbound::class)->handle(ParticipantKey::from($participant), $botKey, $chatId, $text, $externalId, $at, $telegramMessageId, $replyToTelegramMessageId, $photoFileId);
     }
 
     /**

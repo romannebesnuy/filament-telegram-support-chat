@@ -281,11 +281,41 @@ a.ftsc-contact:hover { color: var(--ftsc-accent); text-decoration: underline; }
 .ftsc-quote-author { font-size: 0.75rem; font-weight: 600; }
 .ftsc-quote-text { overflow: hidden; font-size: 0.8125rem; opacity: 0.85; text-overflow: ellipsis; white-space: nowrap; }
 
-.ftsc-thread-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 1rem; border-block-end: 1px solid var(--ftsc-border); background: var(--ftsc-muted-surface); }
-.ftsc-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
-.ftsc-toolbar-tags { flex: 1; min-width: 0; }
-.ftsc-toolbar-search { margin-inline-start: auto; }
-.ftsc-assign { min-width: 11rem; max-width: 15rem; }
+.ftsc-thread-toolbar-frame { container: ftsc-toolbar / inline-size; }
+/* Phone-width thread pane: one section per row, caption above its controls, search pinned top-right */
+.ftsc-thread-toolbar {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.25rem 0.75rem;
+    border-block-end: 1px solid var(--ftsc-border);
+    background: var(--ftsc-muted-surface);
+}
+.ftsc-toolbar-section { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; min-width: 0; padding-block: 0.375rem; }
+.ftsc-toolbar-section + .ftsc-toolbar-section { border-block-start: 1px dashed var(--ftsc-border); }
+.ftsc-toolbar-assignee { padding-inline-end: 2.5rem; }
+.ftsc-toolbar-label { color: var(--ftsc-muted); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.ftsc-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; min-width: 0; min-height: 2.25rem; }
+.ftsc-toolbar-search { position: absolute; inset-block-start: 0.375rem; inset-inline-end: 0.375rem; }
+.ftsc-assign { flex: 1 1 11rem; min-width: 0; max-width: 16rem; }
+.ftsc-chip-button.is-icon-only { width: 1.75rem; justify-content: center; padding: 0; }
+
+/* Tablet-width thread pane: captions in a shared left column */
+@container ftsc-toolbar (min-width: 30rem) {
+    .ftsc-thread-toolbar { grid-template-columns: max-content minmax(0, 1fr); column-gap: 0.75rem; padding-inline: 1rem 3rem; }
+    .ftsc-toolbar-section { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+    .ftsc-toolbar-assignee { padding-inline-end: 0; }
+    .ftsc-toolbar-search { inset-block-start: 0.5rem; inset-inline-end: 0.5rem; }
+}
+
+/* Wide thread pane: the three sections side by side, captions above, split by vertical rules */
+@container ftsc-toolbar (min-width: 46rem) {
+    .ftsc-thread-toolbar { grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; padding: 0.5rem 1rem; }
+    .ftsc-toolbar-section { grid-column: auto; grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; padding: 0 1rem; }
+    .ftsc-toolbar-section:first-child { padding-inline-start: 0; }
+    .ftsc-toolbar-section + .ftsc-toolbar-section { border-block-start: 0; border-inline-start: 1px solid var(--ftsc-border); }
+    .ftsc-toolbar-search { position: static; align-self: center; }
+}
 .ftsc-chip-button { display: inline-flex; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.625rem; border: 1px solid var(--ftsc-border); border-radius: 9999px; background: var(--ftsc-surface); color: inherit; font-size: 0.75rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .ftsc-chip-button:hover { border-color: var(--ftsc-accent); color: var(--ftsc-accent); }
 .ftsc-chip-button.is-success:hover { border-color: var(--success-600, var(--ftsc-accent)); color: var(--success-600, var(--ftsc-accent)); }
@@ -377,3 +407,21 @@ a.ftsc-contact:hover { color: var(--ftsc-accent); text-decoration: underline; }
 .ftsc-report-table tr:last-child td { border-block-end: 0; }
 .ftsc-report-table th:not(:first-child), .ftsc-report-table td:not(:first-child) { text-align: end; }
 .ftsc-report-footnote { margin: 0; font-size: 0.75rem; color: var(--ftsc-muted); }
+
+/* Images */
+.ftsc-image-link { display: block; cursor: zoom-in; margin: -0.125rem -0.25rem 0.25rem; border-radius: 0.75rem; overflow: hidden; line-height: 0; }
+.ftsc-image { display: block; width: auto; max-width: min(100%, 20rem); height: auto; max-height: 20rem; object-fit: contain; background: color-mix(in oklab, currentColor 6%, transparent); }
+.ftsc-image-missing { display: inline-flex; align-items: center; gap: 0.25rem; margin-block-end: 0.25rem; font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
+.ftsc-attachment-preview { display: flex; align-items: center; gap: 0.5rem; margin-block-end: 0.5rem; padding: 0.375rem 0.5rem; border: 1px solid var(--ftsc-border); border-radius: 0.75rem; background: var(--ftsc-surface); font-size: 0.75rem; }
+.ftsc-attachment-thumb { width: 3rem; height: 3rem; flex-shrink: 0; border-radius: 0.5rem; object-fit: cover; }
+.ftsc-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ftsc-attachment-hint { flex: 1; min-width: 0; color: var(--ftsc-muted); }
+.ftsc-composer-tool.is-busy { color: var(--ftsc-accent); }
+
+/* Notes are written like a document: a taller, multi-line field. */
+.ftsc-composer textarea.is-note { min-height: 6.5rem; max-height: 20rem; resize: vertical; }
+.ftsc-lightbox { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 3.5rem 1rem 1rem; background: rgb(17 24 39 / 0.85); cursor: zoom-out; }
+.ftsc-lightbox-image { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 0.5rem; box-shadow: 0 20px 50px -12px rgb(0 0 0 / 0.6); cursor: default; }
+.ftsc-lightbox-actions { position: absolute; inset-block-start: 0.75rem; inset-inline-end: 0.75rem; display: flex; gap: 0.5rem; }
+.ftsc-lightbox-button { display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border: 0; border-radius: 9999px; background: rgb(255 255 255 / 0.12); color: #fff; cursor: pointer; }
+.ftsc-lightbox-button:hover, .ftsc-lightbox-button:focus-visible { background: rgb(255 255 255 / 0.25); outline: none; }

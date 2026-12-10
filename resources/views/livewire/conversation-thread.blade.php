@@ -27,6 +27,18 @@
         searchResults: [],
         searchBusy: false,
         searchDone: false,
+        lightbox: { open: false, src: '', alt: '' },
+        openImage(link) {
+            this.closeMessageMenu()
+            this.lightbox = { open: true, src: link.href, alt: link.querySelector('img')?.alt ?? '' }
+            document.documentElement.style.overflow = 'hidden'
+            this.$nextTick(() => this.$refs.lightboxClose?.focus())
+        },
+        closeImage() {
+            if (! this.lightbox.open) return
+            this.lightbox.open = false
+            document.documentElement.style.overflow = ''
+        },
         openMessageMenu(event, row) {
             const fromKeyboard = event.clientX === 0 && event.clientY === 0
             const rect = row.getBoundingClientRect()
@@ -133,6 +145,7 @@
         },
         destroy() {
             clearInterval(this.timer)
+            this.closeImage()
             document.removeEventListener('visibilitychange', this.onVisibility)
         },
     }"
@@ -145,7 +158,7 @@
     "
     x-on:ftsc-sent.window="afterRender(() => toBottom(true))"
     x-on:ftsc-scroll-to-message.window="afterRender(() => highlight($event.detail.messageId))"
-    x-on:keydown.escape.window="closeMessageMenu()"
+    x-on:keydown.escape.window="lightbox.open ? closeImage() : closeMessageMenu()"
     x-on:resize.window="closeMessageMenu()"
 >
     <header class="ftsc-thread-header">
@@ -415,6 +428,29 @@
             <x-filament::icon icon="heroicon-o-clipboard-document" class="ftsc-icon-sm" />
             <span>{{ __('filament-telegram-support-chat::support-chat.thread.copy_text') }}</span>
         </button>
+    </div>
+
+    <div
+        x-show="lightbox.open"
+        x-cloak
+        x-transition.opacity.duration.150ms
+        x-on:click.self="closeImage()"
+        class="ftsc-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.photo') }}"
+        data-ftsc-lightbox
+        wire:ignore
+    >
+        <div class="ftsc-lightbox-actions">
+            <a x-bind:href="lightbox.src" target="_blank" rel="noopener" class="ftsc-lightbox-button" title="{{ __('filament-telegram-support-chat::support-chat.thread.open_image') }}" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.open_image') }}">
+                <x-filament::icon icon="heroicon-m-arrow-top-right-on-square" class="ftsc-icon" />
+            </a>
+            <button type="button" x-ref="lightboxClose" x-on:click="closeImage()" class="ftsc-lightbox-button" title="{{ __('filament-telegram-support-chat::support-chat.thread.close_image') }}" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.close_image') }}">
+                <x-filament::icon icon="heroicon-m-x-mark" class="ftsc-icon" />
+            </button>
+        </div>
+        <img x-bind:src="lightbox.open ? lightbox.src : ''" x-bind:alt="lightbox.alt" class="ftsc-lightbox-image" />
     </div>
 
     @if ($typingNames !== [])

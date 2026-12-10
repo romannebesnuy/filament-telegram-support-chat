@@ -185,9 +185,13 @@ class Conversation extends Model
             ->count();
     }
 
-    public static function previewOf(string $body): string
+    public static function previewOf(string $body, bool $hasImage = false): string
     {
         $singleLine = trim((string) preg_replace('/\s+/u', ' ', $body));
+
+        if ($hasImage) {
+            $singleLine = '📷 '.($singleLine !== '' ? $singleLine : __('filament-telegram-support-chat::support-chat.thread.photo'));
+        }
 
         return mb_strimwidth($singleLine, 0, self::PREVIEW_LENGTH, '…');
     }

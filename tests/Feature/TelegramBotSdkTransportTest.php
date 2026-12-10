@@ -9,6 +9,8 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Support\ConfigBotTokenResolver;
 use RomanNebesnuy\FilamentTelegramSupportChat\Transports\TelegramBotSdkTransport;
 use Telegram\Bot\Api;
 use Telegram\Bot\Exceptions\TelegramResponseException;
+use Telegram\Bot\FileUpload\InputFile;
+use Telegram\Bot\Objects\File;
 use Telegram\Bot\Objects\Message as TelegramMessage;
 use Telegram\Bot\TelegramRequest;
 use Telegram\Bot\TelegramResponse;
@@ -103,3 +105,42 @@ it('reads bot tokens from config', function (): void {
     expect((new ConfigBotTokenResolver)->resolve('news'))->toBe(FAKE_TOKEN);
     (new ConfigBotTokenResolver)->resolve('missing');
 })->throws(RuntimeException::class, 'No Telegram token is configured for bot [missing].');
+
+it('sends an image with its caption as a reply', function (): void {
+    $api = Mockery::mock(Api::class);
+    $api->shouldReceive('sendPhoto')->once()->withArgs(fn (array $params): bool => $params['chat_id'] === '555'
+        && $params['photo'] instanceof InputFile
+        && $params['photo']->getFilename() === 'image.jpg'
+        && $params['caption'] === 'Our poster'
+        && json_decode($params['reply_parameters'], true)['message_id'] === 12)
+        ->andReturn(new TelegramMessage(['message_id' => 78]));
+
+    $result = transportWith($api)->sendPhoto('news', '555', 'jpeg-bytes', 'image.jpg', 'Our poster', '12');
+
+    expect($result->status)->toBe(DeliveryStatus::Sent)
+        ->and($result->externalId)->toBe('78');
+});
+
+it('downloads a file a person sent and cleans up the temporary copy', function (): void {
+    $api = Mockery::mock(Api::class);
+    $file = new File(['file_id' => 'abc', 'file_path' => 'photos/file_1.jpg', 'file_size' => 10]);
+    $api->shouldReceive('getFile')->once()->with(['file_id' => 'abc'])->andReturn($file);
+    $downloadedTo = null;
+    $api->shouldReceive('downloadFile')->once()->andReturnUsing(function (File $given, string $path) use (&$downloadedTo): string {
+        file_put_contents($path, 'image-bytes');
+        $downloadedTo = $path;
+
+        return $path;
+    });
+
+    expect(transportWith($api)->downloadFile('news', 'abc'))->toBe('image-bytes')
+        ->and(is_file((string) $downloadedTo))->toBeFalse();
+});
+
+it('refuses files larger than bots may download', function (): void {
+    $api = Mockery::mock(Api::class);
+    $api->shouldReceive('getFile')->andReturn(new File(['file_id' => 'abc', 'file_size' => TelegramBotSdkTransport::MAX_DOWNLOAD_BYTES + 1]));
+    $api->shouldNotReceive('downloadFile');
+
+    transportWith($api)->downloadFile('news', 'abc');
+})->throws(RuntimeException::class);

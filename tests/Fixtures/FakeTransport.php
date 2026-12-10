@@ -4,16 +4,24 @@ declare(strict_types=1);
 
 namespace RomanNebesnuy\FilamentTelegramSupportChat\Tests\Fixtures;
 
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MediaTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
+use RuntimeException;
 
-final class FakeTransport implements MessageTransport
+final class FakeTransport implements MediaTransport, MessageTransport
 {
     /** @var list<array{botKey: string, chatId: string, text: string, replyTo: string|null}> */
     public array $sent = [];
 
+    /** @var list<array{botKey: string, chatId: string, contents: string, filename: string, caption: string|null, replyTo: string|null}> */
+    public array $photos = [];
+
     /** @var list<DeliveryResult> */
     public array $results = [];
+
+    /** @var array<string, string> file id => bytes */
+    public array $files = [];
 
     public function willReturn(DeliveryResult ...$results): self
     {
@@ -26,6 +34,18 @@ final class FakeTransport implements MessageTransport
     {
         $this->sent[] = ['botKey' => $botKey, 'chatId' => $chatId, 'text' => $text, 'replyTo' => $replyToMessageId];
 
-        return array_shift($this->results) ?? DeliveryResult::sent((string) count($this->sent));
+        return array_shift($this->results) ?? DeliveryResult::sent((string) (count($this->sent) + count($this->photos)));
+    }
+
+    public function sendPhoto(string $botKey, string $chatId, string $contents, string $filename, ?string $caption = null, ?string $replyToMessageId = null): DeliveryResult
+    {
+        $this->photos[] = ['botKey' => $botKey, 'chatId' => $chatId, 'contents' => $contents, 'filename' => $filename, 'caption' => $caption, 'replyTo' => $replyToMessageId];
+
+        return array_shift($this->results) ?? DeliveryResult::sent((string) (count($this->sent) + count($this->photos)));
+    }
+
+    public function downloadFile(string $botKey, string $fileId): string
+    {
+        return $this->files[$fileId] ?? throw new RuntimeException('Unknown file '.$fileId);
     }
 }

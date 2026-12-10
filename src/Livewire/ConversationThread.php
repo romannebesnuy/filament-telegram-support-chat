@@ -9,6 +9,8 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AddNote;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AssignConversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationRead;
@@ -18,6 +20,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SendReply;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\SetConversationTags;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MediaTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\ParticipantProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\BotChatData;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\ConversationStatus;
@@ -28,6 +31,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\SavedReply;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Tag;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\ThreadItems;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\TypingPresence;
 
@@ -36,6 +40,8 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Support\TypingPresence;
  */
 class ConversationThread extends Component
 {
+    use WithFileUploads;
+
     public const int PAGE_SIZE = 50;
 
     public const int SEARCH_LIMIT = 50;
@@ -84,6 +90,9 @@ class ConversationThread extends Component
     public string $mode = 'reply';
 
     public ?int $replyToId = null;
+
+    /** An image attached to the reply, sent with the body as its caption. */
+    public ?TemporaryUploadedFile $image = null;
 
     /** Conversation state and who is typing, to re-render on change. */
     #[Locked]
@@ -185,7 +194,7 @@ class ConversationThread extends Component
         try {
             $message = $this->mode === 'note'
                 ? resolve(AddNote::class)->handle($conversation, $this->body, auth()->user())
-                : resolve(SendReply::class)->handle($conversation, $this->body, auth()->user(), replyTo: $this->replyTarget($conversation));
+                : resolve(SendReply::class)->handle($conversation, $this->body, auth()->user(), replyTo: $this->replyTarget($conversation), image: $this->imageContents());
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
                 foreach ($messages as $error) {
@@ -198,6 +207,7 @@ class ConversationThread extends Component
 
         $this->body = '';
         $this->replyToId = null;
+        $this->removeImage();
         $this->stopTyping();
         $this->lastSeenId = max($this->lastSeenId, $message->id);
         $this->oldestLoadedId = $this->oldestLoadedId === 0 ? $message->id : $this->oldestLoadedId;
@@ -229,7 +239,39 @@ class ConversationThread extends Component
 
         if ($this->mode === 'note') {
             $this->replyToId = null;
+            $this->removeImage();
         }
+    }
+
+    /**
+     * Checks an attached image as soon as it is uploaded.
+     */
+    public function updatedImage(): void
+    {
+        $this->authorizeAccess();
+        $this->resetErrorBag('image');
+
+        if (! $this->canAttachImages()) {
+            $this->removeImage();
+
+            return;
+        }
+
+        try {
+            $this->validate(['image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp,gif,bmp', 'max:'.ImageStore::maxUploadKilobytes()]]);
+        } catch (ValidationException $exception) {
+            $this->image?->delete();
+            $this->image = null;
+
+            throw $exception;
+        }
+    }
+
+    public function removeImage(): void
+    {
+        $this->image?->delete();
+        $this->image = null;
+        $this->resetErrorBag('image');
     }
 
     public function replyTo(int $messageId): void
@@ -482,7 +524,9 @@ class ConversationThread extends Component
             'items' => ThreadItems::build($messages, $this->unreadAfterId),
             'hasNewer' => $this->windowEndId !== null,
             'hasOlder' => $this->oldestLoadedId > 0 && $conversation->messages()->where('id', '<', $this->oldestLoadedId)->exists(),
-            'maxLength' => SendReply::MAX_LENGTH,
+            'maxLength' => $this->image instanceof TemporaryUploadedFile && $this->mode !== 'note' ? SendReply::MAX_CAPTION_LENGTH : SendReply::MAX_LENGTH,
+            'canAttachImages' => $this->canAttachImages(),
+            'imagePreviewUrl' => $this->imagePreviewUrl(),
             'pollSeconds' => FilamentTelegramSupportChatPlugin::get()->getThreadPollSeconds(),
             'sound' => FilamentTelegramSupportChatPlugin::get()->hasSound(),
             'replyTarget' => $this->replyToId === null ? null : $conversation->messages()->with('sender')->find($this->replyToId),
@@ -521,6 +565,35 @@ class ConversationThread extends Component
                 'body' => $reply->renderFor($participantName, is_string($staffName) ? $staffName : null),
             ])
             ->all());
+    }
+
+    protected function canAttachImages(): bool
+    {
+        return ImageStore::mediaTransport() instanceof MediaTransport;
+    }
+
+    protected function imageContents(): ?string
+    {
+        if (! $this->image instanceof TemporaryUploadedFile) {
+            return null;
+        }
+
+        $contents = $this->image->get();
+
+        return is_string($contents) && $contents !== '' ? $contents : null;
+    }
+
+    protected function imagePreviewUrl(): ?string
+    {
+        if (! $this->image instanceof TemporaryUploadedFile) {
+            return null;
+        }
+
+        try {
+            return $this->image->isPreviewable() ? $this->image->temporaryUrl() : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     protected function replyTarget(Conversation $conversation): ?Message

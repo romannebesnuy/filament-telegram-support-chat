@@ -4,18 +4,27 @@ declare(strict_types=1);
 
 namespace RomanNebesnuy\FilamentTelegramSupportChat\Transports;
 
+use Illuminate\Support\Str;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotTokenResolver;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MediaTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
+use RuntimeException;
 use Telegram\Bot\Api;
 use Telegram\Bot\Exceptions\TelegramResponseException;
+use Telegram\Bot\FileUpload\InputFile;
+use Telegram\Bot\Objects\Message;
 use Throwable;
 
 /**
- * Sends plain-text replies with irazasyed/telegram-bot-sdk.
+ * Sends replies and images, and downloads images people send, with
+ * irazasyed/telegram-bot-sdk.
  */
-class TelegramBotSdkTransport implements MessageTransport
+class TelegramBotSdkTransport implements MediaTransport, MessageTransport
 {
+    /** Bots may download files of at most 20 MB. */
+    public const int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+
     public function __construct(private readonly BotTokenResolver $tokens) {}
 
     public function send(string $botKey, string $chatId, string $text, ?string $replyToMessageId = null): DeliveryResult
@@ -29,8 +38,62 @@ class TelegramBotSdkTransport implements MessageTransport
             $params['reply_parameters'] = self::replyParameters($replyToMessageId);
         }
 
+        return $this->deliver(fn (Api $api): Message => $api->sendMessage($params), $botKey);
+    }
+
+    public function sendPhoto(string $botKey, string $chatId, string $contents, string $filename, ?string $caption = null, ?string $replyToMessageId = null): DeliveryResult
+    {
+        $params = [
+            'chat_id' => $chatId,
+            'photo' => InputFile::createFromContents($contents, $filename),
+        ];
+
+        if ($caption !== null && trim($caption) !== '') {
+            $params['caption'] = $caption;
+        }
+
+        if ($replyToMessageId !== null && ctype_digit($replyToMessageId)) {
+            $params['reply_parameters'] = self::replyParameters($replyToMessageId);
+        }
+
+        return $this->deliver(fn (Api $api): Message => $api->sendPhoto($params), $botKey);
+    }
+
+    public function downloadFile(string $botKey, string $fileId): string
+    {
+        $api = $this->api($this->tokens->resolve($botKey));
+        $file = $api->getFile(['file_id' => $fileId]);
+        $size = $file->get('file_size');
+
+        if (is_numeric($size) && (int) $size > self::MAX_DOWNLOAD_BYTES) {
+            throw new RuntimeException('The file is larger than Telegram lets bots download.');
+        }
+
+        $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'ftsc-'.Str::random(24).'.download';
+
         try {
-            $response = $this->api($this->tokens->resolve($botKey))->sendMessage($params);
+            $api->downloadFile($file, $path);
+            $contents = @file_get_contents($path);
+        } finally {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+
+        if (! is_string($contents) || $contents === '') {
+            throw new RuntimeException('The downloaded file is empty.');
+        }
+
+        return $contents;
+    }
+
+    /**
+     * @param  callable(Api): Message  $request
+     */
+    private function deliver(callable $request, string $botKey): DeliveryResult
+    {
+        try {
+            $response = $request($this->api($this->tokens->resolve($botKey)));
         } catch (TelegramResponseException $exception) {
             return $this->fromTelegramError($exception);
         } catch (Throwable $exception) {

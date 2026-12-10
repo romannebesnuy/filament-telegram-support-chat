@@ -12,12 +12,20 @@ use Override;
 use RomanNebesnuy\FilamentTelegramSupportChat\Database\Factories\MessageFactory;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\DeliveryStatus;
 use RomanNebesnuy\FilamentTelegramSupportChat\Enums\Direction;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
 
 /**
  * @property int $id
  * @property int $conversation_id
  * @property Direction $direction
  * @property string $body
+ * @property string|null $attachment_type
+ * @property string|null $attachment_disk
+ * @property string|null $attachment_path
+ * @property string|null $attachment_mime
+ * @property int|null $attachment_size
+ * @property int|null $attachment_width
+ * @property int|null $attachment_height
  * @property DeliveryStatus $status
  * @property string|null $failure_reason
  * @property string|null $external_message_id
@@ -81,6 +89,43 @@ class Message extends Model
     }
 
     /**
+     * Whether the message carries an image, stored or not.
+     */
+    public function hasImage(): bool
+    {
+        return $this->attachment_type === ImageStore::TYPE;
+    }
+
+    /**
+     * Whether the message's image is on disk. An image that could not be
+     * downloaded or stored is still marked, without a path.
+     */
+    public function hasStoredImage(): bool
+    {
+        return $this->hasImage() && filled($this->attachment_disk) && filled($this->attachment_path);
+    }
+
+    /**
+     * The panel URL that shows the image to authorized staff.
+     */
+    public function imageUrl(): ?string
+    {
+        if (! $this->hasStoredImage()) {
+            return null;
+        }
+
+        return filament()->getCurrentOrDefaultPanel()?->route('support-chat.attachment', ['message' => $this->id]);
+    }
+
+    /**
+     * One line describing the message, for previews and quotes.
+     */
+    public function summary(): string
+    {
+        return Conversation::previewOf($this->body, $this->hasImage());
+    }
+
+    /**
      * The id Telegram gave this message in the chat, for native replies.
      * Older sent replies only have it as their external id.
      */
@@ -107,6 +152,9 @@ class Message extends Model
         return [
             'direction' => Direction::class,
             'status' => DeliveryStatus::class,
+            'attachment_size' => 'integer',
+            'attachment_width' => 'integer',
+            'attachment_height' => 'integer',
             'sent_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

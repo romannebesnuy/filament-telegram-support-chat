@@ -43,11 +43,37 @@
             @if ($quoted)
                 <button type="button" class="ftsc-quote" x-on:click="jumpToMessage({{ $quoted->id }})" data-ftsc-quote="{{ $quoted->id }}">
                     <span class="ftsc-quote-author" dir="auto">{{ $quotedAuthor }}</span>
-                    <span class="ftsc-quote-text" dir="auto">{{ \Illuminate\Support\Str::limit(preg_replace('/\s+/u', ' ', $quoted->body), 120) }}</span>
+                    <span class="ftsc-quote-text" dir="auto">{{ \Illuminate\Support\Str::limit($quoted->summary(), 120) }}</span>
                 </button>
             @endif
 
-            <div class="ftsc-bubble-text" dir="auto" data-ftsc-text>{{ MessageText::toHtml($message->body) }}</div>
+            @if ($message->hasImage())
+                @php($imageUrl = $message->imageUrl())
+                @if ($imageUrl)
+                    <a href="{{ $imageUrl }}" target="_blank" rel="noopener" class="ftsc-image-link" data-ftsc-image="{{ $message->id }}" x-on:click="if (! ($event.metaKey || $event.ctrlKey || $event.shiftKey || $event.button !== 0)) { $event.preventDefault(); openImage($el) }">
+                        <img
+                            src="{{ $imageUrl }}"
+                            alt="{{ __('filament-telegram-support-chat::support-chat.thread.photo') }}"
+                            loading="lazy"
+                            decoding="async"
+                            class="ftsc-image"
+                            @if ($message->attachment_width && $message->attachment_height)
+                                width="{{ $message->attachment_width }}"
+                                height="{{ $message->attachment_height }}"
+                            @endif
+                        />
+                    </a>
+                @else
+                    <span class="ftsc-image-missing">
+                        <x-filament::icon icon="heroicon-o-photo" class="ftsc-icon-sm" />
+                        {{ __('filament-telegram-support-chat::support-chat.thread.image_unavailable') }}
+                    </span>
+                @endif
+            @endif
+
+            @if (trim($message->body) !== '')
+                <div class="ftsc-bubble-text" dir="auto" data-ftsc-text>{{ MessageText::toHtml($message->body) }}</div>
+            @endif
             <span class="ftsc-bubble-meta">
                 <time datetime="{{ $time->toIso8601String() }}" title="{{ $time->format('d.m.Y H:i') }}">{{ $time->format('H:i') }}</time>
 

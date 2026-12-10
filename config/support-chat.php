@@ -83,4 +83,24 @@ return [
 
     'rate_limiter' => null,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Images
+    |--------------------------------------------------------------------------
+    |
+    | Images people send and staff attach are re-encoded as JPEG to save space:
+    | scaled down so the longest side is at most `max_dimension` pixels, with
+    | metadata such as GPS location removed. They are kept on `disk`, which
+    | should be private: the panel serves them to authorized staff only.
+    |
+    */
+
+    'attachments' => [
+        'disk' => env('SUPPORT_CHAT_ATTACHMENTS_DISK', 'local'),
+        'directory' => 'support-chat',
+        'max_upload_kb' => 10240,
+        'max_dimension' => 1600,
+        'quality' => 80,
+    ],
+
 ];

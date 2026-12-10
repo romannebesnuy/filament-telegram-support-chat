@@ -9,9 +9,11 @@ use Filament\Contracts\Plugin;
 use Filament\Panel;
 use Filament\Support\Concerns\EvaluatesClosures;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Route;
 use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChat;
 use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Pages\SupportChatReports;
 use RomanNebesnuy\FilamentTelegramSupportChat\Filament\Resources\SavedReplies\SavedReplyResource;
+use RomanNebesnuy\FilamentTelegramSupportChat\Http\Controllers\ShowAttachment;
 use UnitEnum;
 
 class FilamentTelegramSupportChatPlugin implements Plugin
@@ -75,6 +77,12 @@ class FilamentTelegramSupportChatPlugin implements Plugin
                 SavedReplyResource::class,
             ]);
         }
+
+        $panel->authenticatedRoutes(function (): void {
+            Route::get($this->slug.'/attachments/{message}', ShowAttachment::class)
+                ->whereNumber('message')
+                ->name('support-chat.attachment');
+        });
     }
 
     public function boot(Panel $panel): void

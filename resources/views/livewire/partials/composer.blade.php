@@ -6,6 +6,8 @@
     };
     $isNoteMode = $mode === 'note';
     $canWrite = $isNoteMode || ! $isBlocked;
+    $hasImage = ! $isNoteMode && $image !== null;
+    $canAttach = ! $isNoteMode && $canAttachImages;
 @endphp
 
 <form
@@ -14,6 +16,11 @@
     x-data="{
         length: 0,
         lastTyping: 0,
+        canAttachImages: @js($canAttachImages),
+        uploading: false,
+        // Read from $wire: Livewire keeps this Alpine state across re-renders.
+        get isNote() { return $wire.mode === 'note' },
+        get hasImage() { return ! this.isNote && Boolean($wire.image) },
         replies: @js($savedReplies),
         pickerOpen: false,
         pickerFromSlash: false,
@@ -30,7 +37,34 @@
             const el = this.$refs.composer
             if (! el) return
             el.style.height = 'auto'
-            el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+            el.style.height = Math.min(el.scrollHeight, this.isNote ? 320 : 160) + 'px'
+        },
+        canSend() {
+            return ! this.uploading && (this.length > 0 || this.hasImage)
+        },
+        submit() {
+            if (! this.canSend()) return
+            $wire.send().then(() => { this.length = 0; this.resize(); this.$refs.composer?.focus() })
+        },
+        onKeydown(event) {
+            if (this.pickerKey(event)) { event.preventDefault(); return }
+            if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+            // Notes are written like a document: Enter adds a line, Ctrl/Cmd+Enter saves.
+            if (this.isNote && ! (event.ctrlKey || event.metaKey)) return
+            event.preventDefault()
+            if (this.$refs.composer.value.trim() === '' && ! this.hasImage) return
+            this.submit()
+        },
+        attach(files) {
+            if (! this.canAttachImages || this.isNote) return false
+            const file = Array.from(files ?? []).find((candidate) => candidate.type.startsWith('image/'))
+            if (! file) return false
+            this.uploading = true
+            $wire.upload('image', file, () => { this.uploading = false }, () => { this.uploading = false })
+            return true
+        },
+        onPaste(event) {
+            if (this.attach(event.clipboardData?.files)) event.preventDefault()
         },
         onInput() {
             const el = this.$refs.composer
@@ -45,7 +79,7 @@
             } else if (this.pickerFromSlash) {
                 this.closePicker()
             }
-            if (@js(! $isNoteMode) && Date.now() - this.lastTyping > 3000 && el.value.trim() !== '') {
+            if (! this.isNote && Date.now() - this.lastTyping > 3000 && el.value.trim() !== '') {
                 this.lastTyping = Date.now()
                 $wire.typing()
             }
@@ -83,9 +117,12 @@
             return false
         },
     }"
+    x-init="$wire.$watch('mode', () => setTimeout(() => resize()))"
     x-on:ftsc-sent.window="length = 0; closePicker(); $nextTick(() => resize())"
     x-on:ftsc-focus-composer.window="$nextTick(() => $refs.composer?.focus())"
     x-on:keydown.escape="closePicker()"
+    x-on:dragover.prevent=""
+    x-on:drop.prevent="attach($event.dataTransfer?.files)"
 >
     <div class="ftsc-composer-tabs" role="tablist">
         <button type="button" role="tab" aria-selected="{{ $isNoteMode ? 'false' : 'true' }}" @class(['ftsc-composer-tab', 'is-active' => ! $isNoteMode]) wire:click="setMode('reply')" data-ftsc-mode="reply">
@@ -106,9 +143,24 @@
             <x-filament::icon icon="heroicon-m-arrow-uturn-left" class="ftsc-icon-sm ftsc-replying-icon" />
             <button type="button" class="ftsc-replying-body" x-on:click="jumpToMessage({{ $replyTarget->id }})">
                 <span class="ftsc-quote-author" dir="auto">{{ __('filament-telegram-support-chat::support-chat.thread.replying_to', ['name' => $replyTargetAuthor]) }}</span>
-                <span class="ftsc-quote-text" dir="auto">{{ \Illuminate\Support\Str::limit(preg_replace('/\s+/u', ' ', $replyTarget->body), 120) }}</span>
+                <span class="ftsc-quote-text" dir="auto">{{ \Illuminate\Support\Str::limit($replyTarget->summary(), 120) }}</span>
             </button>
             <button type="button" class="ftsc-icon-button" wire:click="cancelReply" title="{{ __('filament-telegram-support-chat::support-chat.thread.cancel_reply') }}" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.cancel_reply') }}">
+                <x-filament::icon icon="heroicon-m-x-mark" class="ftsc-icon-sm" />
+            </button>
+        </div>
+    @endif
+
+    @if ($hasImage)
+        <div class="ftsc-attachment-preview" data-ftsc-attachment-preview>
+            @if ($imagePreviewUrl)
+                <img src="{{ $imagePreviewUrl }}" alt="" class="ftsc-attachment-thumb" />
+            @else
+                <x-filament::icon icon="heroicon-o-photo" class="ftsc-icon" />
+            @endif
+            <span class="ftsc-attachment-name" dir="auto">{{ \Illuminate\Support\Str::limit($image->getClientOriginalName(), 60) }}</span>
+            <span class="ftsc-attachment-hint">{{ __('filament-telegram-support-chat::support-chat.thread.image_caption_hint') }}</span>
+            <button type="button" class="ftsc-icon-button" wire:click="removeImage" title="{{ __('filament-telegram-support-chat::support-chat.thread.remove_image') }}" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.remove_image') }}">
                 <x-filament::icon icon="heroicon-m-x-mark" class="ftsc-icon-sm" />
             </button>
         </div>
@@ -172,10 +224,34 @@
                 </div>
             @endif
 
+            @if ($canAttach)
+                <button
+                    type="button"
+                    class="ftsc-icon-button ftsc-composer-tool"
+                    x-on:click="$refs.imageInput.click()"
+                    x-bind:class="{ 'is-busy': uploading }"
+                    x-bind:disabled="uploading"
+                    data-ftsc-attach-image
+                    title="{{ __('filament-telegram-support-chat::support-chat.thread.attach_image') }}"
+                    aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.attach_image') }}"
+                >
+                    <x-filament::icon icon="heroicon-o-photo" class="ftsc-icon" x-show="! uploading" />
+                    <x-filament::loading-indicator class="ftsc-icon" x-show="uploading" x-cloak />
+                </button>
+                <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                    class="ftsc-sr-only"
+                    tabindex="-1"
+                    x-ref="imageInput"
+                    x-on:change="attach($event.target.files); $event.target.value = ''"
+                />
+            @endif
+
             <textarea
                 x-ref="composer"
                 wire:model="body"
-                rows="1"
+                rows="{{ $isNoteMode ? 4 : 1 }}"
                 maxlength="{{ $maxLength }}"
                 dir="auto"
                 data-gramm="false"
@@ -185,13 +261,9 @@
                 aria-label="{{ $isNoteMode ? __('filament-telegram-support-chat::support-chat.thread.note_placeholder') : __('filament-telegram-support-chat::support-chat.thread.placeholder') }}"
                 x-init="length = $el.value.length; resize()"
                 x-on:input="onInput()"
-                x-on:keydown="
-                    if (pickerKey($event)) { $event.preventDefault(); return }
-                    if ($event.key !== 'Enter' || $event.shiftKey || $event.isComposing || $event.keyCode === 229) return
-                    $event.preventDefault()
-                    if ($el.value.trim() === '') return
-                    $wire.send().then(() => { length = 0; resize(); $el.focus() })
-                "
+                x-on:keydown="onKeydown($event)"
+                x-on:paste="onPaste($event)"
+                @class(['is-note' => $isNoteMode])
             ></textarea>
 
             <x-filament::icon-button
@@ -201,7 +273,7 @@
                 size="lg"
                 :label="$isNoteMode ? __('filament-telegram-support-chat::support-chat.thread.add_note') : __('filament-telegram-support-chat::support-chat.thread.send')"
                 x-on:mousedown.prevent
-                x-bind:disabled="length === 0"
+                x-bind:disabled="! canSend()"
                 wire:loading.attr="disabled"
                 wire:target="send"
             />
@@ -210,6 +282,12 @@
             @error('body')
                 <span class="ftsc-error" role="alert">{{ $message }}</span>
             @enderror
+            @error('image')
+                <span class="ftsc-error" role="alert">{{ $message }}</span>
+            @enderror
+            @if ($isNoteMode)
+                <span class="ftsc-composer-hint" x-show="length > 0">{{ __('filament-telegram-support-chat::support-chat.thread.note_send_hint') }}</span>
+            @endif
             @if ($savedReplies !== [])
                 <span class="ftsc-composer-hint" x-show="length === 0">{{ __('filament-telegram-support-chat::support-chat.thread.slash_hint') }}</span>
             @endif
