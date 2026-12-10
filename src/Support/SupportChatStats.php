@@ -45,7 +45,7 @@ final class SupportChatStats
      */
     public function build(CarbonInterface $from, CarbonInterface $to, ?string $timezone = null): array
     {
-        $timezone ??= (string) config('app.timezone', 'UTC');
+        $timezone ??= DisplayTimezone::name();
         $from = CarbonImmutable::instance($from);
         $to = CarbonImmutable::instance($to);
 

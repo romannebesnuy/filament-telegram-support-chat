@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\Schema\ColumnDefinition;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Edited and deleted messages. An edit keeps the earlier texts in edit_history;
+ * a deleted message stays in the table, marked, so staff can still read it.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table($this->table(), function (Blueprint $table): void {
+            $table->json('edit_history')->nullable()->after('body');
+            $table->timestamp('edited_at')->nullable()->after('sent_at');
+            $this->userKeyColumn($table, 'edited_by_id')->after('edited_at');
+            $table->timestamp('deleted_at')->nullable()->after('edited_by_id');
+            $this->userKeyColumn($table, 'deleted_by_id')->after('deleted_at');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table($this->table(), function (Blueprint $table): void {
+            $table->dropColumn(['edit_history', 'edited_at', 'edited_by_id', 'deleted_at', 'deleted_by_id']);
+        });
+    }
+
+    private function table(): string
+    {
+        return (string) config('support-chat.tables.messages', 'support_chat_messages');
+    }
+
+    /**
+     * Matches the staff user model's key type (int, UUID or ULID).
+     */
+    private function userKeyColumn(Blueprint $table, string $column): ColumnDefinition
+    {
+        $userModel = config('support-chat.user_model');
+        $keyType = 'int';
+
+        if (is_string($userModel) && is_subclass_of($userModel, Model::class)) {
+            $keyType = (new $userModel)->getKeyType();
+        }
+
+        return $keyType === 'int'
+            ? $table->unsignedBigInteger($column)->nullable()
+            : $table->string($column, 36)->nullable();
+    }
+};

@@ -41,7 +41,7 @@
         <div class="ftsc-toolbar-group">
             <x-filament::badge :color="$effectiveStatus->getColor()" :icon="$effectiveStatus->getIcon()" data-ftsc-status="{{ $effectiveStatus->value }}">
                 {{ $effectiveStatus === ConversationStatus::Snoozed && $conversation->snoozed_until
-                    ? __('filament-telegram-support-chat::support-chat.thread.snoozed_until', ['time' => $conversation->snoozed_until->setTimezone(config('app.timezone'))->format('d.m H:i')])
+                    ? __('filament-telegram-support-chat::support-chat.thread.snoozed_until', ['time' => $conversation->snoozed_until->setTimezone(\RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone::name())->format('d.m H:i')])
                     : $effectiveStatus->getLabel() }}
             </x-filament::badge>
 

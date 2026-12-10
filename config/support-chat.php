@@ -85,6 +85,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Display timezone
+    |--------------------------------------------------------------------------
+    |
+    | Times are stored in the application timezone (usually UTC). Staff see them
+    | in this timezone, such as 'Europe/Kyiv'. Null shows the application timezone.
+    |
+    */
+
+    'display_timezone' => env('SUPPORT_CHAT_TIMEZONE'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Images
     |--------------------------------------------------------------------------
     |

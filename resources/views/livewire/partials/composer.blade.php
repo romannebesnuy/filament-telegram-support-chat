@@ -7,12 +7,14 @@
     $isNoteMode = $mode === 'note';
     $canWrite = $isNoteMode || ! $isBlocked;
     $hasImage = ! $isNoteMode && $image !== null;
-    $canAttach = ! $isNoteMode && $canAttachImages;
+    $isEditing = $editingMessage !== null;
+    $canAttach = ! $isNoteMode && ! $isEditing && $canAttachImages;
 @endphp
 
 <form
-    @class(['ftsc-composer', 'is-note' => $isNoteMode])
+    @class(['ftsc-composer', 'is-note' => $isNoteMode, 'is-editing' => $isEditing])
     wire:submit="send"
+    x-on:ftsc-composer-filled.window="$nextTick(() => { length = $refs.composer?.value.length ?? 0; resize(); $refs.composer?.focus() })"
     x-data="{
         length: 0,
         lastTyping: 0,
@@ -136,9 +138,50 @@
         @if ($isNoteMode)
             <span class="ftsc-composer-tab-hint">{{ __('filament-telegram-support-chat::support-chat.thread.note_hint') }}</span>
         @endif
+        @php
+            $displayTimezone = \RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone::name();
+            $nowInTimezone = now()->setTimezone($displayTimezone);
+        @endphp
+        <span
+            class="ftsc-composer-clock"
+            wire:ignore
+            data-ftsc-clock
+            title="{{ __('filament-telegram-support-chat::support-chat.thread.clock_hint', ['timezone' => $displayTimezone]) }}"
+            x-data="{
+                time: @js($nowInTimezone->format('H:i')),
+                date: @js($nowInTimezone->locale(app()->getLocale())->isoFormat('dd, D MMMM')),
+                init() {
+                    const timeZone = @js($displayTimezone);
+                    const format = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false })
+                    const dateFormat = new Intl.DateTimeFormat(@js(str_replace('_', '-', app()->getLocale())), { timeZone, weekday: 'short', day: 'numeric', month: 'long' })
+                    const tick = () => { const now = new Date(); this.time = format.format(now); this.date = dateFormat.format(now) }
+                    tick()
+                    this.timer = setInterval(tick, 10000)
+                },
+                destroy() { clearInterval(this.timer) },
+            }"
+        >
+            <x-filament::icon icon="heroicon-m-clock" class="ftsc-icon-xs" />
+            <span>{{ $displayTimezone }} (UTC{{ $nowInTimezone->format('P') }})</span>
+            <span x-text="date" data-ftsc-clock-date>{{ $nowInTimezone->locale(app()->getLocale())->isoFormat('dd, D MMMM') }}</span>
+            <strong x-text="time">{{ $nowInTimezone->format('H:i') }}</strong>
+        </span>
     </div>
 
-    @if ($replyTarget && ! $isNoteMode)
+    @if ($isEditing)
+        <div class="ftsc-replying is-editing" data-ftsc-editing="{{ $editingMessage->id }}">
+            <x-filament::icon icon="heroicon-m-pencil-square" class="ftsc-icon-sm ftsc-replying-icon" />
+            <button type="button" class="ftsc-replying-body" x-on:click="jumpToMessage({{ $editingMessage->id }})">
+                <span class="ftsc-quote-author">{{ __('filament-telegram-support-chat::support-chat.thread.editing') }}</span>
+                <span class="ftsc-quote-text" dir="auto">{{ \Illuminate\Support\Str::limit($editingMessage->summary(), 120) }}</span>
+            </button>
+            <button type="button" class="ftsc-icon-button" wire:click="cancelEdit" data-ftsc-cancel-edit title="{{ __('filament-telegram-support-chat::support-chat.thread.cancel_edit') }}" aria-label="{{ __('filament-telegram-support-chat::support-chat.thread.cancel_edit') }}">
+                <x-filament::icon icon="heroicon-m-x-mark" class="ftsc-icon-sm" />
+            </button>
+        </div>
+    @endif
+
+    @if ($replyTarget && ! $isNoteMode && ! $isEditing)
         <div class="ftsc-replying" data-ftsc-replying="{{ $replyTarget->id }}">
             <x-filament::icon icon="heroicon-m-arrow-uturn-left" class="ftsc-icon-sm ftsc-replying-icon" />
             <button type="button" class="ftsc-replying-body" x-on:click="jumpToMessage({{ $replyTarget->id }})">
@@ -269,9 +312,9 @@
             <x-filament::icon-button
                 type="submit"
                 class="ftsc-send"
-                :icon="$isNoteMode ? 'heroicon-m-lock-closed' : 'heroicon-m-paper-airplane'"
+                :icon="$isEditing ? 'heroicon-m-check' : ($isNoteMode ? 'heroicon-m-lock-closed' : 'heroicon-m-paper-airplane')"
                 size="lg"
-                :label="$isNoteMode ? __('filament-telegram-support-chat::support-chat.thread.add_note') : __('filament-telegram-support-chat::support-chat.thread.send')"
+                :label="$isEditing ? __('filament-telegram-support-chat::support-chat.thread.save_edit') : ($isNoteMode ? __('filament-telegram-support-chat::support-chat.thread.add_note') : __('filament-telegram-support-chat::support-chat.thread.send'))"
                 x-on:mousedown.prevent
                 x-bind:disabled="! canSend()"
                 wire:loading.attr="disabled"

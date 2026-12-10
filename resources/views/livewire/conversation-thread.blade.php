@@ -21,7 +21,7 @@
         nearBottom: true,
         newCount: 0,
         sound: @js($sound),
-        menu: { open: false, x: 0, y: 0, id: null, canReply: false },
+        menu: { open: false, x: 0, y: 0, id: null, canReply: false, canEdit: false, canDelete: false },
         searchOpen: false,
         searchQuery: '',
         searchResults: [],
@@ -48,6 +48,8 @@
                 y: fromKeyboard ? rect.top + 12 : event.clientY,
                 id: Number(row.dataset.ftscMessage),
                 canReply: row.dataset.ftscCanReply === '1',
+                canEdit: row.dataset.ftscCanEdit === '1',
+                canDelete: row.dataset.ftscCanDelete === '1',
             }
             this.$nextTick(() => {
                 const panel = this.$refs.messageMenu
@@ -64,6 +66,16 @@
             const id = this.menu.id
             this.closeMessageMenu()
             $wire.replyTo(id)
+        },
+        menuEdit() {
+            const id = this.menu.id
+            this.closeMessageMenu()
+            $wire.startEdit(id)
+        },
+        menuDelete() {
+            const id = this.menu.id
+            this.closeMessageMenu()
+            this.$el.querySelector(`[data-ftsc-delete='${id}']`)?.click()
         },
         menuCopy() {
             const node = this.$el.querySelector(`[data-ftsc-message='${this.menu.id}'] [data-ftsc-text]`)
@@ -256,7 +268,7 @@
                                                     <x-filament::badge color="danger" size="sm" icon="heroicon-m-no-symbol">{{ __('filament-telegram-support-chat::support-chat.preview.blocked') }}</x-filament::badge>
                                                 @endif
                                                 @if ($chat->lastSeenAt)
-                                                    <time class="ftsc-row-time" datetime="{{ $chat->lastSeenAt->toIso8601String() }}" title="{{ $chat->lastSeenAt->setTimezone(config('app.timezone'))->format('d.m.Y H:i') }}">
+                                                    <time class="ftsc-row-time" datetime="{{ $chat->lastSeenAt->toIso8601String() }}" title="{{ $chat->lastSeenAt->setTimezone(\RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone::name())->format('d.m.Y H:i') }}">
                                                         {{ __('filament-telegram-support-chat::support-chat.preview.last_seen', ['time' => RelativeTime::short($chat->lastSeenAt)]) }}
                                                     </time>
                                                 @endif
@@ -424,9 +436,17 @@
             <x-filament::icon icon="heroicon-o-arrow-uturn-left" class="ftsc-icon-sm" />
             <span>{{ __('filament-telegram-support-chat::support-chat.thread.reply') }}</span>
         </button>
+        <button type="button" role="menuitem" class="ftsc-context-item" x-show="menu.canEdit" x-on:click="menuEdit()" data-ftsc-menu-edit>
+            <x-filament::icon icon="heroicon-o-pencil" class="ftsc-icon-sm" />
+            <span>{{ __('filament-telegram-support-chat::support-chat.thread.edit') }}</span>
+        </button>
         <button type="button" role="menuitem" class="ftsc-context-item" x-on:click="menuCopy()" data-ftsc-menu-copy>
             <x-filament::icon icon="heroicon-o-clipboard-document" class="ftsc-icon-sm" />
             <span>{{ __('filament-telegram-support-chat::support-chat.thread.copy_text') }}</span>
+        </button>
+        <button type="button" role="menuitem" class="ftsc-context-item is-danger" x-show="menu.canDelete" x-on:click="menuDelete()" data-ftsc-menu-delete>
+            <x-filament::icon icon="heroicon-o-trash" class="ftsc-icon-sm" />
+            <span>{{ __('filament-telegram-support-chat::support-chat.thread.delete') }}</span>
         </button>
     </div>
 

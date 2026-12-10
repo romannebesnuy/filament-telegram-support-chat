@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RomanNebesnuy\FilamentTelegramSupportChat\Livewire;
 
 use Carbon\CarbonImmutable;
+use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -13,6 +14,8 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AddNote;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\AssignConversation;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\DeleteMessage;
+use RomanNebesnuy\FilamentTelegramSupportChat\Actions\EditMessage;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\MarkConversationRead;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\OpenConversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Actions\RetryReply;
@@ -31,6 +34,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Models\Conversation;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Message;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\SavedReply;
 use RomanNebesnuy\FilamentTelegramSupportChat\Models\Tag;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\ThreadItems;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\TypingPresence;
@@ -90,6 +94,9 @@ class ConversationThread extends Component
     public string $mode = 'reply';
 
     public ?int $replyToId = null;
+
+    /** The message the composer is editing, when not writing a new one. */
+    public ?int $editingId = null;
 
     /** An image attached to the reply, sent with the body as its caption. */
     public ?TemporaryUploadedFile $image = null;
@@ -191,6 +198,12 @@ class ConversationThread extends Component
         $this->resetErrorBag('body');
         $conversation = $this->conversation();
 
+        if ($this->editingId !== null) {
+            $this->saveEdit($conversation);
+
+            return;
+        }
+
         try {
             $message = $this->mode === 'note'
                 ? resolve(AddNote::class)->handle($conversation, $this->body, auth()->user())
@@ -221,6 +234,66 @@ class ConversationThread extends Component
         $this->dispatch('ftsc-conversation-updated');
     }
 
+    /**
+     * Puts a reply or note into the composer to change it, as Telegram does.
+     */
+    public function startEdit(int $messageId): void
+    {
+        $this->authorizeAccess();
+        $message = $this->conversation()->messages()->whereKey($messageId)->first();
+
+        if (! $message instanceof Message || ! $message->canBeEdited()) {
+            return;
+        }
+
+        $this->editingId = $message->id;
+        $this->mode = $message->isNote() ? 'note' : 'reply';
+        $this->replyToId = null;
+        $this->removeImage();
+        $this->body = $message->body;
+        $this->resetErrorBag('body');
+        $this->dispatch('ftsc-composer-filled');
+    }
+
+    public function cancelEdit(): void
+    {
+        $this->editingId = null;
+        $this->body = '';
+        $this->resetErrorBag('body');
+        $this->dispatch('ftsc-composer-filled');
+    }
+
+    /**
+     * Deletes the message for the person (and from Telegram); staff still see it, marked deleted.
+     */
+    public function deleteMessage(int $messageId): void
+    {
+        $this->authorizeAccess();
+        $message = $this->conversation()->messages()->whereKey($messageId)->first();
+
+        if (! $message instanceof Message) {
+            return;
+        }
+
+        try {
+            resolve(DeleteMessage::class)->handle($message, auth()->user());
+        } catch (ValidationException $exception) {
+            Notification::make()
+                ->danger()
+                ->title(__('filament-telegram-support-chat::support-chat.thread.delete_failed_title'))
+                ->body((string) collect($exception->errors())->flatten()->first())
+                ->send();
+
+            return;
+        }
+
+        if ($this->editingId === $message->id) {
+            $this->cancelEdit();
+        }
+
+        $this->dispatch('ftsc-conversation-updated');
+    }
+
     public function retry(int $messageId): void
     {
         $this->authorizeAccess();
@@ -236,6 +309,10 @@ class ConversationThread extends Component
     {
         $this->authorizeAccess();
         $this->mode = $mode === 'note' ? 'note' : 'reply';
+
+        if ($this->editingId !== null) {
+            $this->cancelEdit();
+        }
 
         if ($this->mode === 'note') {
             $this->replyToId = null;
@@ -280,6 +357,10 @@ class ConversationThread extends Component
         $target = $this->conversation()->messages()->whereKey($messageId)->first();
 
         if ($target instanceof Message && ! $target->isNote()) {
+            if ($this->editingId !== null) {
+                $this->cancelEdit();
+            }
+
             $this->replyToId = $target->id;
             $this->mode = 'reply';
             $this->dispatch('ftsc-focus-composer');
@@ -338,7 +419,7 @@ class ConversationThread extends Component
             ->map(fn (Message $message): array => [
                 'id' => $message->id,
                 'preview' => self::snippet($message->body, $query),
-                'at' => $message->created_at->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'),
+                'at' => $message->created_at->setTimezone(DisplayTimezone::name())->format('d.m.Y H:i'),
                 'direction' => $message->direction->value,
             ])
             ->all());
@@ -443,7 +524,7 @@ class ConversationThread extends Component
 
     public static function snoozeUntil(string $preset, ?CarbonImmutable $now = null): ?CarbonImmutable
     {
-        $now ??= CarbonImmutable::now((string) config('app.timezone', 'UTC'));
+        $now ??= CarbonImmutable::now(DisplayTimezone::name());
 
         return match ($preset) {
             '1h' => $now->addHour(),
@@ -506,7 +587,7 @@ class ConversationThread extends Component
         $currentChat = collect($chats)->first(fn (BotChatData $chat): bool => $chat->botKey === $conversation->bot_key);
 
         $messages = $conversation->messages()
-            ->with(['sender', 'replyTo.sender'])
+            ->with(['sender', 'replyTo.sender', 'editor', 'deleter'])
             ->where('id', '>=', $this->oldestLoadedId)
             ->where('id', '<=', $this->windowEndId ?? max($this->lastSeenId, $this->oldestLoadedId))
             ->orderBy('id')
@@ -524,12 +605,13 @@ class ConversationThread extends Component
             'items' => ThreadItems::build($messages, $this->unreadAfterId),
             'hasNewer' => $this->windowEndId !== null,
             'hasOlder' => $this->oldestLoadedId > 0 && $conversation->messages()->where('id', '<', $this->oldestLoadedId)->exists(),
-            'maxLength' => $this->image instanceof TemporaryUploadedFile && $this->mode !== 'note' ? SendReply::MAX_CAPTION_LENGTH : SendReply::MAX_LENGTH,
+            'maxLength' => $this->composerMaxLength($conversation),
             'canAttachImages' => $this->canAttachImages(),
             'imagePreviewUrl' => $this->imagePreviewUrl(),
             'pollSeconds' => FilamentTelegramSupportChatPlugin::get()->getThreadPollSeconds(),
             'sound' => FilamentTelegramSupportChatPlugin::get()->hasSound(),
             'replyTarget' => $this->replyToId === null ? null : $conversation->messages()->with('sender')->find($this->replyToId),
+            'editingMessage' => $this->editingId === null ? null : $conversation->messages()->find($this->editingId),
             'savedReplies' => $this->savedReplies($participant?->name),
             'typingNames' => TypingPresence::others($conversation->id, auth()->user()?->getAuthIdentifier()),
             'assignableUsers' => FilamentTelegramSupportChatPlugin::get()->getAssignableUsers(),
@@ -594,6 +676,44 @@ class ConversationThread extends Component
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    protected function composerMaxLength(Conversation $conversation): int
+    {
+        $captionsOnly = $this->editingId !== null
+            ? $conversation->messages()->whereKey($this->editingId)->first()?->hasImage() === true
+            : $this->image instanceof TemporaryUploadedFile && $this->mode !== 'note';
+
+        return $captionsOnly ? SendReply::MAX_CAPTION_LENGTH : SendReply::MAX_LENGTH;
+    }
+
+    protected function saveEdit(Conversation $conversation): void
+    {
+        $message = $conversation->messages()->whereKey($this->editingId)->first();
+
+        if (! $message instanceof Message) {
+            $this->cancelEdit();
+
+            return;
+        }
+
+        try {
+            resolve(EditMessage::class)->handle($message, $this->body, auth()->user());
+        } catch (ValidationException $exception) {
+            foreach ($exception->errors() as $field => $messages) {
+                foreach ($messages as $error) {
+                    $this->addError($field, $error);
+                }
+            }
+
+            return;
+        }
+
+        $this->editingId = null;
+        $this->body = '';
+        $this->stopTyping();
+        $this->dispatch('ftsc-composer-filled');
+        $this->dispatch('ftsc-conversation-updated');
     }
 
     protected function replyTarget(Conversation $conversation): ?Message

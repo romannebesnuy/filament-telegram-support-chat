@@ -41,3 +41,13 @@ it('adds the marked_unread_at column and removes it on rollback', function (): v
 
     expect(Schema::hasColumn('support_chat_conversations', 'marked_unread_at'))->toBeFalse();
 });
+
+it('adds the edit and delete columns and removes them on rollback', function (): void {
+    $columns = ['edit_history', 'edited_at', 'edited_by_id', 'deleted_at', 'deleted_by_id'];
+
+    expect(Schema::hasColumns('support_chat_messages', $columns))->toBeTrue();
+
+    (include __DIR__.'/../../database/migrations/add_edits_to_support_chat_messages.php.stub')->down();
+
+    expect(collect($columns)->filter(fn (string $column): bool => Schema::hasColumn('support_chat_messages', $column))->all())->toBe([]);
+});

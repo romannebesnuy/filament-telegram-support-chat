@@ -15,7 +15,7 @@ final class RelativeTime
 {
     public static function short(CarbonInterface $time, ?CarbonInterface $now = null, ?string $timezone = null): string
     {
-        $timezone ??= (string) config('app.timezone', 'UTC');
+        $timezone ??= DisplayTimezone::name();
         $now = CarbonImmutable::instance($now ?? CarbonImmutable::now())->setTimezone($timezone);
         $time = CarbonImmutable::instance($time)->setTimezone($timezone)->settings(['locale' => app()->getLocale()]);
 
@@ -43,7 +43,7 @@ final class RelativeTime
      */
     public static function day(CarbonInterface $time, ?CarbonInterface $now = null, ?string $timezone = null): string
     {
-        $timezone ??= (string) config('app.timezone', 'UTC');
+        $timezone ??= DisplayTimezone::name();
         $now = CarbonImmutable::instance($now ?? CarbonImmutable::now())->setTimezone($timezone);
         $time = CarbonImmutable::instance($time)->setTimezone($timezone)->settings(['locale' => app()->getLocale()]);
 

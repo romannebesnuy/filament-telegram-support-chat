@@ -19,6 +19,7 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
  * @property int $conversation_id
  * @property Direction $direction
  * @property string $body
+ * @property list<array{body: string, edited_at: string, edited_by_id: int|string|null}>|null $edit_history
  * @property string|null $attachment_type
  * @property string|null $attachment_disk
  * @property string|null $attachment_path
@@ -33,16 +34,25 @@ use RomanNebesnuy\FilamentTelegramSupportChat\Support\ImageStore;
  * @property int|null $reply_to_id
  * @property int|string|null $sent_by_id
  * @property CarbonImmutable|null $sent_at
+ * @property CarbonImmutable|null $edited_at
+ * @property int|string|null $edited_by_id
+ * @property CarbonImmutable|null $deleted_at
+ * @property int|string|null $deleted_by_id
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Conversation $conversation
  * @property-read Model|null $sender
  * @property-read Message|null $replyTo
+ * @property-read Model|null $editor
+ * @property-read Model|null $deleter
  */
 class Message extends Model
 {
     /** @use HasFactory<MessageFactory> */
     use HasFactory;
+
+    /** Telegram lets a bot delete its messages for this long after sending them. */
+    public const int DELETE_WINDOW_HOURS = 48;
 
     protected $guarded = [];
 
@@ -67,6 +77,24 @@ class Message extends Model
         return $this->belongsTo($userModel, 'sent_by_id');
     }
 
+    /** @return BelongsTo<Model, $this> */
+    public function editor(): BelongsTo
+    {
+        /** @var class-string<Model> $userModel */
+        $userModel = config('support-chat.user_model');
+
+        return $this->belongsTo($userModel, 'edited_by_id');
+    }
+
+    /** @return BelongsTo<Model, $this> */
+    public function deleter(): BelongsTo
+    {
+        /** @var class-string<Model> $userModel */
+        $userModel = config('support-chat.user_model');
+
+        return $this->belongsTo($userModel, 'deleted_by_id');
+    }
+
     /** @return BelongsTo<self, $this> */
     public function replyTo(): BelongsTo
     {
@@ -86,6 +114,62 @@ class Message extends Model
     public function isNote(): bool
     {
         return $this->direction === Direction::Note;
+    }
+
+    public function isEdited(): bool
+    {
+        return $this->edited_at !== null;
+    }
+
+    /**
+     * A deleted message stays in the thread for staff; the person no longer sees it.
+     */
+    public function isDeleted(): bool
+    {
+        return $this->deleted_at !== null;
+    }
+
+    /**
+     * The earlier texts, oldest first.
+     *
+     * @return list<array{body: string, edited_at: string, edited_by_id: int|string|null}>
+     */
+    public function editHistory(): array
+    {
+        return $this->edit_history ?? [];
+    }
+
+    /**
+     * A note can always be edited; a reply once Telegram has it.
+     */
+    public function canBeEdited(): bool
+    {
+        if ($this->isDeleted()) {
+            return false;
+        }
+
+        return $this->isNote()
+            || ($this->isOutbound() && $this->status === DeliveryStatus::Sent && $this->telegramMessageId() !== null);
+    }
+
+    /**
+     * A note can always be deleted, and so can a reply that never reached the person. A delivered
+     * reply can be deleted while Telegram still allows it.
+     */
+    public function canBeDeleted(): bool
+    {
+        if ($this->isDeleted()) {
+            return false;
+        }
+
+        if ($this->isNote() || ($this->isOutbound() && $this->status->isProblem())) {
+            return true;
+        }
+
+        return $this->isOutbound()
+            && $this->status === DeliveryStatus::Sent
+            && $this->telegramMessageId() !== null
+            && ($this->sent_at ?? $this->created_at)->greaterThan(now()->subHours(self::DELETE_WINDOW_HOURS));
     }
 
     /**
@@ -155,7 +239,10 @@ class Message extends Model
             'attachment_size' => 'integer',
             'attachment_width' => 'integer',
             'attachment_height' => 'integer',
+            'edit_history' => 'array',
             'sent_at' => 'immutable_datetime',
+            'edited_at' => 'immutable_datetime',
+            'deleted_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

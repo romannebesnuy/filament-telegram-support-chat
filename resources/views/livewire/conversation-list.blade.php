@@ -282,7 +282,7 @@
                                     <span class="ftsc-row-name" dir="auto">{{ $participant?->name ?? __('filament-telegram-support-chat::support-chat.list.unknown_participant') }}</span>
                                     {{ FilamentView::renderHook(SupportChatRenderHook::ListRowAfterName, scopes: ['conversation' => $conversation]) }}
                                     @if ($conversation->last_message_at)
-                                        <time class="ftsc-row-time" datetime="{{ $conversation->last_message_at->toIso8601String() }}" title="{{ $conversation->last_message_at->setTimezone(config('app.timezone'))->format('d.m.Y H:i') }}">
+                                        <time class="ftsc-row-time" datetime="{{ $conversation->last_message_at->toIso8601String() }}" title="{{ $conversation->last_message_at->setTimezone(\RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone::name())->format('d.m.Y H:i') }}">
                                             {{ RelativeTime::short($conversation->last_message_at) }}
                                         </time>
                                     @endif

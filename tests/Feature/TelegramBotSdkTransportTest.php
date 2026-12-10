@@ -144,3 +144,28 @@ it('refuses files larger than bots may download', function (): void {
 
     transportWith($api)->downloadFile('news', 'abc');
 })->throws(RuntimeException::class);
+
+it('edits a text message, a caption, and deletes a message by its Telegram id', function (): void {
+    $api = Mockery::mock(Api::class);
+    $api->shouldReceive('editMessageText')->once()->with(['chat_id' => '555', 'message_id' => 77, 'text' => 'Fixed'])->andReturn(new TelegramMessage(['message_id' => 77]));
+    $api->shouldReceive('editMessageCaption')->once()->with(['chat_id' => '555', 'message_id' => 78, 'caption' => 'New caption'])->andReturn(new TelegramMessage(['message_id' => 78]));
+    $api->shouldReceive('deleteMessage')->once()->with(['chat_id' => '555', 'message_id' => 79])->andReturn(true);
+    $transport = transportWith($api);
+
+    expect($transport->editText('news', '555', '77', 'Fixed')->status)->toBe(DeliveryStatus::Sent)
+        ->and($transport->editCaption('news', '555', '78', 'New caption')->status)->toBe(DeliveryStatus::Sent)
+        ->and($transport->delete('news', '555', '79')->status)->toBe(DeliveryStatus::Sent);
+});
+
+it('treats saving an unchanged text as done, and reports other refusals', function (): void {
+    $api = Mockery::mock(Api::class);
+    $api->shouldReceive('editMessageText')->once()->andThrow(telegramError(400, 'Bad Request: message is not modified'));
+    $api->shouldReceive('deleteMessage')->once()->andThrow(telegramError(400, "Bad Request: message can't be deleted for everyone"));
+    $transport = transportWith($api);
+
+    $deleted = $transport->delete('news', '555', '79');
+
+    expect($transport->editText('news', '555', '77', 'Same')->status)->toBe(DeliveryStatus::Sent)
+        ->and($deleted->status)->toBe(DeliveryStatus::Failed)
+        ->and($deleted->reason)->toContain("can't be deleted");
+});

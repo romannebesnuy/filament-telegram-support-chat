@@ -14,6 +14,7 @@ use Livewire\Attributes\Url;
 use Override;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotProvider;
 use RomanNebesnuy\FilamentTelegramSupportChat\FilamentTelegramSupportChatPlugin;
+use RomanNebesnuy\FilamentTelegramSupportChat\Support\DisplayTimezone;
 use RomanNebesnuy\FilamentTelegramSupportChat\Support\SupportChatStats;
 use UnitEnum;
 
@@ -75,7 +76,7 @@ class SupportChatReports extends Page
     protected function getViewData(): array
     {
         $days = in_array($this->days, self::PERIODS, true) ? $this->days : 30;
-        $timezone = (string) config('app.timezone', 'UTC');
+        $timezone = DisplayTimezone::name();
         $to = CarbonImmutable::now();
         $from = $to->setTimezone($timezone)->subDays($days - 1)->startOfDay();
 

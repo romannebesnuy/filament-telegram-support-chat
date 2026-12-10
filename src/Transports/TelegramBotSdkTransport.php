@@ -6,6 +6,7 @@ namespace RomanNebesnuy\FilamentTelegramSupportChat\Transports;
 
 use Illuminate\Support\Str;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\BotTokenResolver;
+use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\EditableTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MediaTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Contracts\MessageTransport;
 use RomanNebesnuy\FilamentTelegramSupportChat\Data\DeliveryResult;
@@ -17,10 +18,10 @@ use Telegram\Bot\Objects\Message;
 use Throwable;
 
 /**
- * Sends replies and images, and downloads images people send, with
- * irazasyed/telegram-bot-sdk.
+ * Sends, edits and deletes replies and images, and downloads images people
+ * send, with irazasyed/telegram-bot-sdk.
  */
-class TelegramBotSdkTransport implements MediaTransport, MessageTransport
+class TelegramBotSdkTransport implements EditableTransport, MediaTransport, MessageTransport
 {
     /** Bots may download files of at most 20 MB. */
     public const int MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
@@ -57,6 +58,35 @@ class TelegramBotSdkTransport implements MediaTransport, MessageTransport
         }
 
         return $this->deliver(fn (Api $api): Message => $api->sendPhoto($params), $botKey);
+    }
+
+    public function editText(string $botKey, string $chatId, string $messageId, string $text): DeliveryResult
+    {
+        return $this->change(fn (Api $api): mixed => $api->editMessageText([
+            'chat_id' => $chatId,
+            'message_id' => (int) $messageId,
+            'text' => $text,
+        ]), $botKey, $messageId);
+    }
+
+    public function editCaption(string $botKey, string $chatId, string $messageId, string $caption): DeliveryResult
+    {
+        return $this->change(fn (Api $api): mixed => $api->editMessageCaption([
+            'chat_id' => $chatId,
+            'message_id' => (int) $messageId,
+            'caption' => $caption,
+        ]), $botKey, $messageId);
+    }
+
+    /**
+     * Telegram lets a bot delete its messages for 48 hours after sending them.
+     */
+    public function delete(string $botKey, string $chatId, string $messageId): DeliveryResult
+    {
+        return $this->change(fn (Api $api): mixed => $api->deleteMessage([
+            'chat_id' => $chatId,
+            'message_id' => (int) $messageId,
+        ]), $botKey, $messageId);
     }
 
     public function downloadFile(string $botKey, string $fileId): string
@@ -103,6 +133,28 @@ class TelegramBotSdkTransport implements MediaTransport, MessageTransport
         $messageId = $response->get('message_id');
 
         return DeliveryResult::sent(is_scalar($messageId) ? (string) $messageId : null);
+    }
+
+    /**
+     * Edits and deletes. Saving the text a message already has is not an error.
+     *
+     * @param  callable(Api): mixed  $request
+     */
+    private function change(callable $request, string $botKey, string $messageId): DeliveryResult
+    {
+        try {
+            $request($this->api($this->tokens->resolve($botKey)));
+        } catch (TelegramResponseException $exception) {
+            if (str_contains(mb_strtolower($exception->getMessage()), 'message is not modified')) {
+                return DeliveryResult::sent($messageId);
+            }
+
+            return $this->fromTelegramError($exception);
+        } catch (Throwable $exception) {
+            return DeliveryResult::failed($exception->getMessage(), retryable: true);
+        }
+
+        return DeliveryResult::sent($messageId);
     }
 
     /**

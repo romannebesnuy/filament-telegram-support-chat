@@ -27,7 +27,7 @@ final class ThreadItems
      */
     public static function build(iterable $messages, ?int $readPointer = null, ?CarbonInterface $now = null, ?string $timezone = null): array
     {
-        $timezone ??= (string) config('app.timezone', 'UTC');
+        $timezone ??= DisplayTimezone::name();
         $items = [];
         $previous = null;
         $previousDay = null;

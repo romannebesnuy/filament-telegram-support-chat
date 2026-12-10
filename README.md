@@ -79,6 +79,7 @@ Anything that runs in queue workers is set in `config/support-chat.php`, or boun
 'bot_provider' => App\SupportChat\SingleBotProvider::class,
 'telegram' => ['bots' => ['default' => env('TELEGRAM_BOT_TOKEN')]],
 'rate_limiter' => 'telegram-messages', // optional RateLimiter::for() name
+'display_timezone' => 'Europe/Kyiv', // optional; times are stored in app.timezone and shown in this one
 ```
 
 `ParticipantData` only needs a type, id and name. The other fields are optional and add to the UI when you fill them:
